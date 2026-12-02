@@ -24,27 +24,27 @@ import {
 } from '@/shaders/safetyShaders';
 
 const DIRECTION_COLORS: Readonly<Record<DirectionId | 'neutral', number>> = {
-  neutral: 0xd9a95b,
-  'occupational-safety': 0xd99b38,
-  'fire-safety': 0xde633a,
-  'first-aid': 0x34baa9,
-  'civil-defense': 0x7286f5,
+  neutral: 0xd4af69,
+  'occupational-safety': 0xe9b949,
+  'fire-safety': 0xf16b42,
+  'first-aid': 0x35d0ba,
+  'civil-defense': 0x748cff,
 };
 
-const MONOLITH_META: ReadonlyArray<{
+const PORTAL_META: ReadonlyArray<{
   readonly directionId: DirectionId;
   readonly angle: number;
+  readonly dist: number;
   readonly color: number;
 }> = [
-  { directionId: 'occupational-safety', angle: -0.74, color: DIRECTION_COLORS['occupational-safety'] },
-  { directionId: 'fire-safety', angle: -0.25, color: DIRECTION_COLORS['fire-safety'] },
-  { directionId: 'first-aid', angle: 0.25, color: DIRECTION_COLORS['first-aid'] },
-  { directionId: 'civil-defense', angle: 0.74, color: DIRECTION_COLORS['civil-defense'] },
+  { directionId: 'occupational-safety', angle: -0.78, dist: 5.55, color: DIRECTION_COLORS['occupational-safety'] },
+  { directionId: 'fire-safety', angle: -0.26, dist: 6.1, color: DIRECTION_COLORS['fire-safety'] },
+  { directionId: 'first-aid', angle: 0.26, dist: 6.1, color: DIRECTION_COLORS['first-aid'] },
+  { directionId: 'civil-defense', angle: 0.78, dist: 5.55, color: DIRECTION_COLORS['civil-defense'] },
 ];
 
 function createSolidArchWallGeometry(): THREE.ExtrudeGeometry {
   const shape = new THREE.Shape();
-  // Монолитная архитектурная стена шириной 3.4 м, высотой 5.6 м со сводчатым проёмом внутри
   shape.moveTo(-1.7, 0);
   shape.lineTo(-0.96, 0);
   shape.lineTo(-0.96, 2.9);
@@ -83,8 +83,17 @@ export class HubScene implements SceneContract {
   private coreMaterial: THREE.ShaderMaterial | null = null;
   private waterMaterial: THREE.ShaderMaterial | null = null;
   private podiumStripMat: THREE.MeshStandardMaterial | null = null;
-  private monolithSlitMaterials = new Map<DirectionId, THREE.MeshStandardMaterial>();
-  private monolithGroups = new Map<DirectionId, THREE.Group>();
+
+  private portalEmissiveMaterials = new Map<DirectionId, THREE.MeshStandardMaterial>();
+  private portalGroups = new Map<DirectionId, THREE.Group>();
+  private energyCurves = new Map<DirectionId, THREE.QuadraticBezierCurve3>();
+  private energyPulseOrbs = new Map<DirectionId, THREE.Mesh>();
+  private energyBeamMaterials = new Map<DirectionId, THREE.MeshBasicMaterial>();
+
+  private industrialGear: THREE.Mesh | null = null;
+  private fireCoreMesh: THREE.Mesh | null = null;
+  private lifeRingsGroup: THREE.Group | null = null;
+  private resilienceLattice: THREE.Mesh | null = null;
 
   private coreInnerMesh: THREE.Mesh | null = null;
   private coreGlassShell: THREE.Mesh | null = null;
@@ -98,11 +107,12 @@ export class HubScene implements SceneContract {
   private highlightedDirection: DirectionId | null = null;
 
   private readonly cameraState = {
-    baseZ: 10.2,
+    baseZ: 10.3,
     desktopShiftX: -1.45,
     menuPullbackZ: 0,
     focusOffsetX: 0,
     entryOffsetZ: 0,
+    diveOffsetZ: 0,
     scrollProgress: 0,
   };
 
@@ -113,7 +123,7 @@ export class HubScene implements SceneContract {
 
   constructor(registry: ResourceRegistry) {
     this.registry = registry;
-    this.threeScene.fog = new THREE.FogExp2(0x131b26, 0.022);
+    this.threeScene.fog = new THREE.FogExp2(0x111824, 0.022);
     this.camera.position.set(this.cameraState.desktopShiftX, 2.35, this.cameraState.baseZ);
     this.camera.lookAt(0, 1.75, 0);
   }
@@ -131,18 +141,30 @@ export class HubScene implements SceneContract {
     const hex = directionId ? DIRECTION_COLORS[directionId] : DIRECTION_COLORS.neutral;
     this.targetAccentColor.setHex(hex);
 
-    const mono = MONOLITH_META.find((m) => m.directionId === directionId);
-    const targetOffsetX = mono ? Math.sin(mono.angle) * 1.35 : 0;
+    const portal = PORTAL_META.find((m) => m.directionId === directionId);
+    const targetOffsetX = portal ? Math.sin(portal.angle) * 1.35 : 0;
 
     gsap.killTweensOf(this.cameraState, 'focusOffsetX');
     if (this.motionMultiplier > 0) {
       gsap.to(this.cameraState, {
         focusOffsetX: targetOffsetX,
-        duration: 0.9,
+        duration: 0.85,
         ease: 'power3.out',
       });
     } else {
       this.cameraState.focusOffsetX = targetOffsetX;
+    }
+  }
+
+  triggerPortalDive(directionId: DirectionId): void {
+    this.setHighlightedDirection(directionId);
+    gsap.killTweensOf(this.cameraState, 'diveOffsetZ');
+    if (this.motionMultiplier > 0) {
+      gsap.to(this.cameraState, {
+        diveOffsetZ: -2.2,
+        duration: 0.52,
+        ease: 'power2.in',
+      });
     }
   }
 
@@ -207,7 +229,6 @@ export class HubScene implements SceneContract {
     );
     this.rootGroup.add(new THREE.Mesh(skyGeo, this.skyMaterial));
 
-    // Процедурные PBR-текстуры (холодный архитектурный камень и тёплая шлифованная латунь/сталь)
     const stoneTex = this.registry.acquire(
       'hub:stoneTex',
       owner,
@@ -225,7 +246,6 @@ export class HubScene implements SceneContract {
       (t) => t.dispose(),
     );
 
-    // Кинематографический свет галереи (холодный рассеянный + тёплый закатный контровой)
     const hemiLight = new THREE.HemisphereLight(0xcfe0f7, 0x161d28, 1.0);
     const keyLight = new THREE.DirectionalLight(0xffe7c8, 1.55);
     keyLight.position.set(7, 11, 5);
@@ -237,10 +257,8 @@ export class HubScene implements SceneContract {
 
     this.corePointLight = new THREE.PointLight(DIRECTION_COLORS.neutral, 2.8, 16, 1.5);
     this.corePointLight.position.set(0, 2.1, 0);
-
     this.rootGroup.add(hemiLight, keyLight, rimLight, this.corePointLight);
 
-    // Материалы архитектурного ансамбля
     const slateStoneMat = this.registry.acquire(
       'hub:slateStoneMat',
       owner,
@@ -254,7 +272,7 @@ export class HubScene implements SceneContract {
           roughnessMap: stoneTex.roughnessMap,
           roughness: 0.84,
           metalness: 0.08,
-          color: 0x8d99a8, // Холодный благородный камень (не «деревянный»)
+          color: 0x8d99a8,
         }),
       (m) => m.dispose(),
     );
@@ -267,7 +285,7 @@ export class HubScene implements SceneContract {
       () =>
         new THREE.MeshStandardMaterial({
           roughness: 0.24,
-          metalness: 0.45,
+          metalness: 0.48,
           color: 0x151c26,
           envMapIntensity: 1.35,
         }),
@@ -293,6 +311,40 @@ export class HubScene implements SceneContract {
       (m) => m.dispose(),
     );
 
+    const darkSteelMat = this.registry.acquire(
+      'hub:darkSteelMat',
+      owner,
+      'material',
+      1024,
+      () =>
+        new THREE.MeshStandardMaterial({
+          map: metalTex.map,
+          roughness: 0.34,
+          metalness: 0.85,
+          color: 0x5c697a,
+          envMapIntensity: 1.3,
+        }),
+      (m) => m.dispose(),
+    );
+
+    const glassPortalMat = this.registry.acquire(
+      'hub:glassPortalMat',
+      owner,
+      'material',
+      1024,
+      () =>
+        new THREE.MeshPhysicalMaterial({
+          color: 0xdff7f4,
+          roughness: 0.08,
+          metalness: 0.1,
+          clearcoat: 1.0,
+          transparent: true,
+          opacity: 0.3,
+          envMapIntensity: 1.8,
+        }),
+      (m) => m.dispose(),
+    );
+
     this.podiumStripMat = this.registry.acquire(
       'hub:podiumStripMat',
       owner,
@@ -302,7 +354,7 @@ export class HubScene implements SceneContract {
         new THREE.MeshStandardMaterial({
           color: 0xf7dca6,
           emissive: DIRECTION_COLORS.neutral,
-          emissiveIntensity: 1.35,
+          emissiveIntensity: 1.3,
           roughness: 0.2,
         }),
       (m) => m.dispose(),
@@ -329,7 +381,7 @@ export class HubScene implements SceneContract {
     waterMesh.rotation.x = -Math.PI / 2;
     this.rootGroup.add(waterMesh);
 
-    // 3. Ступенчатый монолитный подиум (сланец + полированный обсидиан + тонкая световая щель)
+    // 3. Ступенчатый подиум
     const step1Geo = this.registry.acquire(
       'hub:step1Geo',
       owner,
@@ -365,10 +417,9 @@ export class HubScene implements SceneContract {
     const podiumStrip = new THREE.Mesh(podiumStripGeo, this.podiumStripMat);
     podiumStrip.rotation.x = Math.PI / 2;
     podiumStrip.position.y = 0.205;
-
     this.rootGroup.add(step1, step2, podiumStrip);
 
-    // 4. Монументальная полукруглая аркада галереи (настоящие каменные сводчатые арки!)
+    // 4. Полукруглая монолитная аркада галереи
     const archWallGeo = this.registry.acquire(
       'hub:archWallGeo',
       owner,
@@ -379,18 +430,21 @@ export class HubScene implements SceneContract {
     );
 
     const archCount = 5;
-    const arcadeRadius = 9.4;
+    const arcadeRadius = 9.8;
     for (let i = 0; i < archCount; i += 1) {
-      const t = (i - (archCount - 1) / 2) / ((archCount - 1) / 2); // -1 .. +1
+      const t = (i - (archCount - 1) / 2) / ((archCount - 1) / 2);
       const angle = t * 0.98;
       const archMesh = new THREE.Mesh(archWallGeo, slateStoneMat);
-      archMesh.position.set(Math.sin(angle) * arcadeRadius, 0, -Math.cos(angle) * arcadeRadius + 1.2);
+      archMesh.position.set(
+        Math.sin(angle) * arcadeRadius,
+        0,
+        -Math.cos(angle) * arcadeRadius + 1.2,
+      );
       archMesh.lookAt(0, 0, 1.2);
       archMesh.receiveShadow = true;
       this.rootGroup.add(archMesh);
     }
 
-    // Верхний полукруглый архитектурный карниз над аркадой
     const corniceGeo = this.registry.acquire(
       'hub:corniceGeo',
       owner,
@@ -405,7 +459,7 @@ export class HubScene implements SceneContract {
     cornice.position.set(0, 5.75, 1.2);
     this.rootGroup.add(cornice);
 
-    // Мягкие лучи света сквозь своды арок
+    // Объёмные световые лучи
     const shaftGeo = this.registry.acquire(
       'hub:shaftGeo',
       owner,
@@ -423,14 +477,14 @@ export class HubScene implements SceneContract {
       (m) => m.dispose(),
     );
     const shaft1 = new THREE.Mesh(shaftGeo, shaftMat);
-    shaft1.position.set(2.4, 4.1, -5.0);
+    shaft1.position.set(2.4, 4.1, -5.2);
     shaft1.rotation.set(0.16, -0.3, 0.26);
     const shaft2 = new THREE.Mesh(shaftGeo, shaftMat);
-    shaft2.position.set(-2.9, 4.3, -5.6);
+    shaft2.position.set(-2.9, 4.3, -5.8);
     shaft2.rotation.set(0.14, 0.28, 0.24);
     this.rootGroup.add(shaft1, shaft2);
 
-    // 5. Прецизионная кинетическая астролябия-ядро в центре
+    // 5. Кинетическое «Ядро знаний» (астролябия + обсидиан с золотыми жилами)
     const coreGeo = this.registry.acquire(
       'hub:coreGeo',
       owner,
@@ -449,7 +503,6 @@ export class HubScene implements SceneContract {
     );
     this.coreInnerMesh = new THREE.Mesh(coreGeo, this.coreMaterial);
 
-    // Хрустальная защитная сфера с тонкими отражениями
     const shellGeo = this.registry.acquire(
       'hub:coreShellGeo',
       owner,
@@ -479,7 +532,6 @@ export class HubScene implements SceneContract {
     );
     this.coreGlassShell = new THREE.Mesh(shellGeo, shellMat);
 
-    // Прецизионные латунные кольца гироскопа
     const ringAGeo = this.registry.acquire(
       'hub:ringAGeo',
       owner,
@@ -500,7 +552,6 @@ export class HubScene implements SceneContract {
     this.gimbalRingB = new THREE.Mesh(ringBGeo, brassMetalMat);
     this.gimbalRingB.rotation.x = Math.PI / 2.6;
 
-    // Экваториальное кольцо с 24 прецизионными калибровочными рисками (InstancedMesh)
     const tickGeo = this.registry.acquire(
       'hub:tickGeo',
       owner,
@@ -533,38 +584,55 @@ export class HubScene implements SceneContract {
     );
     this.rootGroup.add(this.astrolabeGroup);
 
-    // 6. Четыре строгих архитектурных монолита направлений (вместо примитивных полукружков)
-    const steleBodyGeo = this.registry.acquire(
-      'hub:steleBodyGeo',
+    // 6. Четыре ИНДИВИДУАЛЬНЫХ скульптурных портала + энергетические потоки от Ядра
+    this.buildIndividualPortalsAndStreams(
       owner,
-      'geometry',
-      4096,
-      () => new THREE.BoxGeometry(0.68, 2.65, 0.24),
-      (g) => g.dispose(),
+      slateStoneMat,
+      obsidianMat,
+      brassMetalMat,
+      darkSteelMat,
+      glassPortalMat,
     );
-    const steleBaseGeo = this.registry.acquire(
-      'hub:steleBaseGeo',
+
+    this.rebuildParticles(profile);
+    this.threeScene.add(this.rootGroup);
+    this.state = 'READY';
+  }
+
+  private buildIndividualPortalsAndStreams(
+    owner: string,
+    stoneMat: THREE.MeshStandardMaterial,
+    obsidianMat: THREE.MeshStandardMaterial,
+    brassMat: THREE.MeshStandardMaterial,
+    steelMat: THREE.MeshStandardMaterial,
+    glassMat: THREE.MeshPhysicalMaterial,
+  ): void {
+    this.portalEmissiveMaterials.clear();
+    this.portalGroups.clear();
+    this.energyCurves.clear();
+    this.energyPulseOrbs.clear();
+    this.energyBeamMaterials.clear();
+
+    const baseGeo = this.registry.acquire(
+      'hub:portalBaseGeo',
       owner,
       'geometry',
       2048,
-      () => new THREE.BoxGeometry(0.92, 0.22, 0.46),
+      () => new THREE.CylinderGeometry(0.68, 0.82, 0.24, 6),
       (g) => g.dispose(),
     );
-    const steleSlitGeo = this.registry.acquire(
-      'hub:steleSlitGeo',
+    const pulseOrbGeo = this.registry.acquire(
+      'hub:pulseOrbGeo',
       owner,
       'geometry',
       1024,
-      () => new THREE.BoxGeometry(0.055, 2.15, 0.03),
+      () => new THREE.SphereGeometry(0.06, 12, 12),
       (g) => g.dispose(),
     );
 
-    this.monolithSlitMaterials.clear();
-    this.monolithGroups.clear();
-
-    MONOLITH_META.forEach((cfg, index) => {
-      const slitMat = this.registry.acquire(
-        `hub:monolithSlitMat:${index}`,
+    PORTAL_META.forEach((cfg, index) => {
+      const accentMat = this.registry.acquire(
+        `hub:portalAccentMat:${index}`,
         owner,
         'material',
         512,
@@ -577,40 +645,205 @@ export class HubScene implements SceneContract {
           }),
         (m) => m.dispose(),
       );
-      this.monolithSlitMaterials.set(cfg.directionId, slitMat);
+      this.portalEmissiveMaterials.set(cfg.directionId, accentMat);
 
       const unit = new THREE.Group();
-      const base = new THREE.Mesh(steleBaseGeo, slateStoneMat);
-      base.position.y = 0.11;
-      const body = new THREE.Mesh(steleBodyGeo, obsidianMat);
-      body.position.y = 1.52;
-      const slit = new THREE.Mesh(steleSlitGeo, slitMat);
-      slit.position.set(0, 1.54, 0.125);
-      const cap = new THREE.Mesh(
-        this.registry.acquire(
-          'hub:steleCapGeo',
+      const base = new THREE.Mesh(baseGeo, stoneMat);
+      base.position.y = 0.12;
+      unit.add(base);
+
+      if (cfg.directionId === 'occupational-safety') {
+        // INDUSTRIAL WORLD: стальная инженерная рама + вращающаяся шестерня + янтарный стержень
+        const pillarGeo = this.registry.acquire(
+          'hub:indPillarGeo',
           owner,
           'geometry',
           1024,
-          () => new THREE.BoxGeometry(0.72, 0.05, 0.28),
+          () => new THREE.BoxGeometry(0.14, 2.55, 0.18),
           (g) => g.dispose(),
-        ),
-        brassMetalMat,
-      );
-      cap.position.y = 2.86;
+        );
+        const topBeamGeo = this.registry.acquire(
+          'hub:indTopBeamGeo',
+          owner,
+          'geometry',
+          1024,
+          () => new THREE.BoxGeometry(1.18, 0.16, 0.22),
+          (g) => g.dispose(),
+        );
+        const gearGeo = this.registry.acquire(
+          'hub:indGearGeo',
+          owner,
+          'geometry',
+          2048,
+          () => new THREE.TorusGeometry(0.34, 0.055, 8, 8),
+          (g) => g.dispose(),
+        );
+        const coreRodGeo = this.registry.acquire(
+          'hub:indRodGeo',
+          owner,
+          'geometry',
+          1024,
+          () => new THREE.CylinderGeometry(0.04, 0.04, 2.25, 12),
+          (g) => g.dispose(),
+        );
+        const left = new THREE.Mesh(pillarGeo, steelMat);
+        left.position.set(-0.48, 1.48, 0);
+        const right = new THREE.Mesh(pillarGeo, steelMat);
+        right.position.set(0.48, 1.48, 0);
+        const top = new THREE.Mesh(topBeamGeo, brassMat);
+        top.position.set(0, 2.78, 0);
+        const rod = new THREE.Mesh(coreRodGeo, accentMat);
+        rod.position.set(0, 1.45, 0);
+        this.industrialGear = new THREE.Mesh(gearGeo, brassMat);
+        this.industrialGear.position.set(0, 1.68, 0.06);
+        unit.add(left, right, top, rod, this.industrialGear);
+      } else if (cfg.directionId === 'fire-safety') {
+        // FIRE WORLD: раздвоенный обсидиановый обелиск очага с парящим ядром жара
+        const wingGeo = this.registry.acquire(
+          'hub:fireWingGeo',
+          owner,
+          'geometry',
+          2048,
+          () => new THREE.CylinderGeometry(0.08, 0.22, 2.7, 4),
+          (g) => g.dispose(),
+        );
+        const emberGeo = this.registry.acquire(
+          'hub:fireEmberGeo',
+          owner,
+          'geometry',
+          2048,
+          () => new THREE.OctahedronGeometry(0.28, 1),
+          (g) => g.dispose(),
+        );
+        const w1 = new THREE.Mesh(wingGeo, obsidianMat);
+        w1.position.set(-0.34, 1.5, 0);
+        w1.rotation.z = -0.1;
+        const w2 = new THREE.Mesh(wingGeo, obsidianMat);
+        w2.position.set(0.34, 1.5, 0);
+        w2.rotation.z = 0.1;
+        this.fireCoreMesh = new THREE.Mesh(emberGeo, accentMat);
+        this.fireCoreMesh.position.set(0, 1.62, 0);
+        unit.add(w1, w2, this.fireCoreMesh);
+      } else if (cfg.directionId === 'first-aid') {
+        // LIFE WORLD: прозрачная хрустальная капсула + двойные био-кольца и светящийся пульс
+        const capsuleGeo = this.registry.acquire(
+          'hub:lifeCapsuleGeo',
+          owner,
+          'geometry',
+          4096,
+          () => new THREE.CylinderGeometry(0.42, 0.42, 2.35, 28),
+          (g) => g.dispose(),
+        );
+        const lifeRingGeo = this.registry.acquire(
+          'hub:lifeRingGeo',
+          owner,
+          'geometry',
+          2048,
+          () => new THREE.TorusGeometry(0.52, 0.022, 12, 48),
+          (g) => g.dispose(),
+        );
+        const lifeCoreGeo = this.registry.acquire(
+          'hub:lifeCoreGeo',
+          owner,
+          'geometry',
+          2048,
+          () => new THREE.SphereGeometry(0.22, 20, 20),
+          (g) => g.dispose(),
+        );
+        const cap = new THREE.Mesh(capsuleGeo, glassMat);
+        cap.position.y = 1.44;
+        const bioCore = new THREE.Mesh(lifeCoreGeo, accentMat);
+        bioCore.position.y = 1.52;
+        this.lifeRingsGroup = new THREE.Group();
+        this.lifeRingsGroup.position.y = 1.52;
+        const r1 = new THREE.Mesh(lifeRingGeo, accentMat);
+        const r2 = new THREE.Mesh(lifeRingGeo, brassMat);
+        r2.rotation.x = Math.PI / 2.2;
+        this.lifeRingsGroup.add(r1, r2);
+        unit.add(cap, bioCore, this.lifeRingsGroup);
+      } else {
+        // RESILIENCE WORLD: стратегическая башня-решётка и геодезическая индиго-сфера
+        const towerGeo = this.registry.acquire(
+          'hub:resTowerGeo',
+          owner,
+          'geometry',
+          2048,
+          () => new THREE.CylinderGeometry(0.24, 0.48, 2.2, 6, 1, true),
+          (g) => g.dispose(),
+        );
+        const latticeGeo = this.registry.acquire(
+          'hub:resLatticeGeo',
+          owner,
+          'geometry',
+          4096,
+          () => new THREE.IcosahedronGeometry(0.44, 1),
+          (g) => g.dispose(),
+        );
+        const towerMat = this.registry.acquire(
+          'hub:resTowerMat',
+          owner,
+          'material',
+          512,
+          () =>
+            new THREE.MeshStandardMaterial({
+              color: 0x3b4963,
+              metalness: 0.78,
+              roughness: 0.3,
+              wireframe: true,
+            }),
+          (m) => m.dispose(),
+        );
+        const tower = new THREE.Mesh(towerGeo, towerMat);
+        tower.position.y = 1.32;
+        this.resilienceLattice = new THREE.Mesh(latticeGeo, accentMat);
+        this.resilienceLattice.position.y = 2.15;
+        unit.add(tower, this.resilienceLattice);
+      }
 
-      unit.add(base, body, slit, cap);
-
-      const dist = 5.45;
-      unit.position.set(Math.sin(cfg.angle) * dist, 0, -Math.cos(cfg.angle) * dist + 1.0);
-      unit.lookAt(0, 0, 2.6);
-      this.monolithGroups.set(cfg.directionId, unit);
+      const posX = Math.sin(cfg.angle) * cfg.dist;
+      const posZ = -Math.cos(cfg.angle) * cfg.dist + 1.05;
+      unit.position.set(posX, 0, posZ);
+      unit.lookAt(0, 0, 2.4);
+      this.portalGroups.set(cfg.directionId, unit);
       this.rootGroup.add(unit);
-    });
 
-    this.rebuildParticles(profile);
-    this.threeScene.add(this.rootGroup);
-    this.state = 'READY';
+      // Энергетический поток-дуга от центрального Ядра к порталу + бегущий импульс
+      const startPoint = new THREE.Vector3(0, 1.85, 0);
+      const endPoint = new THREE.Vector3(posX, 1.55, posZ);
+      const midPoint = new THREE.Vector3(posX * 0.48, 0.65, posZ * 0.48);
+      const curve = new THREE.QuadraticBezierCurve3(startPoint, midPoint, endPoint);
+      this.energyCurves.set(cfg.directionId, curve);
+
+      const tubeGeo = this.registry.acquire(
+        `hub:energyTube:${index}`,
+        owner,
+        'geometry',
+        4096,
+        () => new THREE.TubeGeometry(curve, 24, 0.012, 6, false),
+        (g) => g.dispose(),
+      );
+      const beamMat = this.registry.acquire(
+        `hub:energyBeamMat:${index}`,
+        owner,
+        'material',
+        512,
+        () =>
+          new THREE.MeshBasicMaterial({
+            color: cfg.color,
+            transparent: true,
+            opacity: 0.22,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        (m) => m.dispose(),
+      );
+      this.energyBeamMaterials.set(cfg.directionId, beamMat);
+      this.rootGroup.add(new THREE.Mesh(tubeGeo, beamMat));
+
+      const pulseOrb = new THREE.Mesh(pulseOrbGeo, accentMat);
+      this.energyPulseOrbs.set(cfg.directionId, pulseOrb);
+      this.rootGroup.add(pulseOrb);
+    });
   }
 
   private rebuildParticles(profile: QualityProfile): void {
@@ -679,12 +912,13 @@ export class HubScene implements SceneContract {
   activate(): void {
     if (this.state === 'READY' || this.state === 'SUSPENDED') {
       this.state = 'ACTIVE';
+      this.cameraState.diveOffsetZ = 0;
       gsap.killTweensOf(this.cameraState, 'entryOffsetZ');
       if (this.motionMultiplier > 0) {
         this.cameraState.entryOffsetZ = 1.9;
         gsap.to(this.cameraState, {
           entryOffsetZ: 0,
-          duration: 1.1,
+          duration: 1.05,
           ease: 'power3.out',
         });
       } else {
@@ -707,6 +941,7 @@ export class HubScene implements SceneContract {
 
   deactivate(): void {
     gsap.killTweensOf(this.cameraState);
+    this.cameraState.diveOffsetZ = 0;
     if (this.state === 'ACTIVE' || this.state === 'SUSPENDED') {
       this.state = 'READY';
     }
@@ -721,8 +956,7 @@ export class HubScene implements SceneContract {
     const safeHeight = Math.max(1, height);
     this.camera.aspect = width / safeHeight;
     const isPortrait = this.camera.aspect < 0.92;
-    this.cameraState.baseZ = isPortrait ? 12.6 : 10.2;
-    // На десктопе скульптура композиционно уравновешивает левый заголовок
+    this.cameraState.baseZ = isPortrait ? 12.6 : 10.3;
     this.cameraState.desktopShiftX = isPortrait ? 0 : -1.55;
     this.camera.updateProjectionMatrix();
   }
@@ -758,20 +992,57 @@ export class HubScene implements SceneContract {
       uniforms.uAccentColor.value.copy(this.currentAccentColor);
     }
 
-    // Реакция монолитов на наведение на карточку направления
-    for (const [dirId, slitMat] of this.monolithSlitMaterials.entries()) {
-      const isFocused = this.highlightedDirection === dirId;
-      const targetIntensity = isFocused ? 2.15 : 1.05;
-      slitMat.emissiveIntensity += (targetIntensity - slitMat.emissiveIntensity) * lerpRate;
-
-      const group = this.monolithGroups.get(dirId);
-      if (group) {
-        const targetY = isFocused ? 0.16 : 0;
-        group.position.y += (targetY - group.position.y) * lerpRate;
-      }
+    // Индивидуальная кинетика каждого портала
+    if (this.industrialGear) {
+      this.industrialGear.rotation.z -= dt * 0.65;
+    }
+    if (this.fireCoreMesh) {
+      this.fireCoreMesh.rotation.y += dt * 0.5;
+      this.fireCoreMesh.position.y = 1.62 + Math.sin(this.elapsedSec * 1.9) * 0.08;
+    }
+    if (this.lifeRingsGroup) {
+      this.lifeRingsGroup.rotation.y += dt * 0.42;
+      const pulse = 1 + Math.sin(this.elapsedSec * 2.1) * 0.05;
+      this.lifeRingsGroup.scale.setScalar(pulse);
+    }
+    if (this.resilienceLattice) {
+      this.resilienceLattice.rotation.y -= dt * 0.38;
+      this.resilienceLattice.rotation.x += dt * 0.22;
     }
 
-    // Плавная кинетика астролябии
+    // Бегущие световые импульсы и подсветка активного портала
+    PORTAL_META.forEach((cfg, index) => {
+      const isFocused = this.highlightedDirection === cfg.directionId;
+      const emissiveMat = this.portalEmissiveMaterials.get(cfg.directionId);
+      if (emissiveMat) {
+        const targetInt = isFocused ? 2.15 : 1.05;
+        emissiveMat.emissiveIntensity += (targetInt - emissiveMat.emissiveIntensity) * lerpRate;
+      }
+
+      const group = this.portalGroups.get(cfg.directionId);
+      if (group) {
+        const targetY = isFocused ? 0.14 : 0;
+        group.position.y += (targetY - group.position.y) * lerpRate;
+      }
+
+      const beamMat = this.energyBeamMaterials.get(cfg.directionId);
+      if (beamMat) {
+        const targetOp = isFocused ? 0.62 : 0.18;
+        beamMat.opacity += (targetOp - beamMat.opacity) * lerpRate;
+      }
+
+      const curve = this.energyCurves.get(cfg.directionId);
+      const orb = this.energyPulseOrbs.get(cfg.directionId);
+      if (curve && orb) {
+        const speed = isFocused ? 0.62 : 0.28;
+        const t = (this.elapsedSec * speed + index * 0.25) % 1;
+        orb.position.copy(curve.getPoint(t));
+        const scale = isFocused ? 1.35 : 0.85;
+        orb.scale.setScalar(scale);
+      }
+    });
+
+    // Кинетика центрального Ядра знаний
     this.astrolabeGroup.position.y = 2.05 + Math.sin(this.elapsedSec * 0.95) * 0.065;
     if (this.coreInnerMesh) {
       this.coreInnerMesh.rotation.y += dt * 0.24;
@@ -794,7 +1065,6 @@ export class HubScene implements SceneContract {
       this.particles.rotation.y += dt * 0.018;
     }
 
-    // Плавный облёт камеры, синхронизированный с нативным скроллом страницы
     const sp = this.cameraState.scrollProgress;
     const scrollLiftY = sp * 1.45;
     const scrollPushZ = -sp * 1.35;
@@ -809,7 +1079,8 @@ export class HubScene implements SceneContract {
       this.cameraState.baseZ +
       scrollPushZ +
       this.cameraState.menuPullbackZ +
-      this.cameraState.entryOffsetZ;
+      this.cameraState.entryOffsetZ +
+      this.cameraState.diveOffsetZ;
 
     this.camera.position.x += (targetX - this.camera.position.x) * lerpRate;
     this.camera.position.y += (targetY - this.camera.position.y) * lerpRate;
@@ -830,8 +1101,15 @@ export class HubScene implements SceneContract {
     this.coreMaterial = null;
     this.waterMaterial = null;
     this.podiumStripMat = null;
-    this.monolithSlitMaterials.clear();
-    this.monolithGroups.clear();
+    this.portalEmissiveMaterials.clear();
+    this.portalGroups.clear();
+    this.energyCurves.clear();
+    this.energyPulseOrbs.clear();
+    this.energyBeamMaterials.clear();
+    this.industrialGear = null;
+    this.fireCoreMesh = null;
+    this.lifeRingsGroup = null;
+    this.resilienceLattice = null;
     this.coreInnerMesh = null;
     this.coreGlassShell = null;
     this.gimbalRingA = null;
