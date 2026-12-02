@@ -144,6 +144,15 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
       experienceBus.on('directionHover', (directionId) => {
         this.setHighlightedDirection(directionId);
       }),
+      experienceBus.on('worldTransition', ({ directionId }) => {
+        const hub = this.scenes.get('hub');
+        if (hub instanceof HubScene && this.activeSceneId === 'hub') {
+          hub.triggerPortalDive(directionId);
+        }
+      }),
+      experienceBus.on('examAudioMute', (muted) => {
+        this.audioEngine.setExamMuted(muted);
+      }),
       experienceBus.on('menuToggle', (open) => {
         const hub = this.scenes.get('hub');
         if (hub instanceof HubScene) hub.setMenuOpen(open);
