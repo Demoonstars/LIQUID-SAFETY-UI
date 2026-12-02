@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import type { Direction } from '@/core/contracts/learning';
 import { useAppState } from '@/core/state/AppStateContext';
 import { experienceBus } from '@/core/state/experienceBus';
 import { ALL_DIRECTIONS } from '@/courses/catalog';
@@ -8,6 +9,8 @@ const OT_DEMO_COURSE_SLUG = 'workplace-risks-and-ppe';
 
 export function HomePage() {
   const { snapshot, effective } = useAppState();
+  const navigate = useNavigate();
+
   const hasProgress =
     Object.keys(snapshot.lessons).length > 0 ||
     snapshot.attempts.length > 0 ||
@@ -24,6 +27,21 @@ export function HomePage() {
     document.getElementById('directions-grid')?.scrollIntoView({
       behavior: effective.reducedMotion ? 'auto' : 'smooth',
     });
+  };
+
+  const handleEnterDirection = (dir: Direction) => {
+    experienceBus.emit('uiSound', 'click');
+    if (effective.decorativeMotionAllowed) {
+      experienceBus.emit('worldTransition', {
+        directionId: dir.id,
+        label: `${dir.worldTitle} — ${dir.title}`,
+      });
+      window.setTimeout(() => {
+        navigate(`/directions/${dir.slug}`);
+      }, 360);
+    } else {
+      navigate(`/directions/${dir.slug}`);
+    }
   };
 
   return (
@@ -87,8 +105,9 @@ export function HomePage() {
             Направления обучения
           </h2>
           <span className="section-status-pill">
-            Графика: {effective.qualityTier} ·{' '}
-            {effective.focusMode ? 'FOCUS MODE активен' : 'Стандартный режим'}
+            {effective.focusMode
+              ? 'FOCUS MODE активен'
+              : `Пространство: ${effective.qualityTier}`}
           </span>
         </div>
 
@@ -106,7 +125,7 @@ export function HomePage() {
               onFocus={() => experienceBus.emit('directionHover', dir.id)}
               onBlur={() => experienceBus.emit('directionHover', null)}
             >
-              <span className={dir.isEnabled ? 'badge badge-ok' : 'badge'}>
+              <span className={dir.isEnabled ? 'badge badge-world' : 'badge'}>
                 {dir.isEnabled ? dir.worldTitle : `${dir.worldTitle} · Скоро`}
               </span>
               <h3 style={{ margin: 0 }}>{dir.title}</h3>
@@ -115,16 +134,16 @@ export function HomePage() {
               </p>
               <div style={{ marginTop: 'auto', paddingTop: '0.5rem' }}>
                 {dir.isEnabled ? (
-                  <Link
-                    to={`/directions/${dir.slug}`}
+                  <button
+                    type="button"
                     className="btn btn-primary"
-                    onClick={() => experienceBus.emit('uiSound', 'click')}
+                    onClick={() => handleEnterDirection(dir)}
                   >
-                    Открыть направление
-                  </Link>
+                    Войти в мир
+                  </button>
                 ) : (
                   <button type="button" className="btn" disabled>
-                    В разработке (после среза ОТ)
+                    После полировки эталона ОТ
                   </button>
                 )}
               </div>
