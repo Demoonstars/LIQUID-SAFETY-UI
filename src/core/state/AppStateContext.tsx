@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -53,6 +54,10 @@ function resolveInitialAutoTier(): QualityTier {
 
 export function AppStateProvider({ children }: { readonly children: ReactNode }) {
   const [snapshot, setSnapshot] = useState<StoredProgressSnapshot>(() => createEmptySnapshot());
+  const snapshotRef = useRef<StoredProgressSnapshot>(snapshot);
+  const writeQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+  const pendingWritesRef = useRef(0);
+
   const [ready, setReady] = useState(false);
   const [storageNotice, setStorageNotice] = useState<string | null>(null);
   const [systemReducedMotion, setSystemReducedMotion] = useState<boolean>(detectSystemReducedMotion);
@@ -61,13 +66,20 @@ export function AppStateProvider({ children }: { readonly children: ReactNode })
     let active = true;
     void progressStore.load().then(({ snapshot: loaded, warning }) => {
       if (!active) return;
-      setSnapshot(loaded);
+      if (pendingWritesRef.current === 0) {
+        snapshotRef.current = loaded;
+        setSnapshot(loaded);
+      }
       if (warning) setStorageNotice(warning);
       setReady(true);
     });
 
     const unsubscribe = progressStore.subscribe((synced) => {
-      setSnapshot(synced);
+      // Игнорируем отложенные события, пока идут локальные записи в этой вкладке
+      if (pendingWritesRef.current === 0) {
+        snapshotRef.current = synced;
+        setSnapshot(synced);
+      }
     });
 
     return () => {
@@ -85,19 +97,33 @@ export function AppStateProvider({ children }: { readonly children: ReactNode })
   }, []);
 
   const persist = useCallback(
-    async (updater: (prev: StoredProgressSnapshot) => StoredProgressSnapshot): Promise<StorageWriteResult> => {
-      let nextSnapshot = snapshot;
-      setSnapshot((prev) => {
-        nextSnapshot = updater(prev);
-        return nextSnapshot;
-      });
-      const result = await progressStore.save(nextSnapshot);
-      if (!result.ok) {
-        setStorageNotice(result.message);
-      }
-      return result;
+    (updater: (prev: StoredProgressSnapshot) => StoredProgressSnapshot): Promise<StorageWriteResult> => {
+      const nextSnapshot: StoredProgressSnapshot = {
+        ...updater(snapshotRef.current),
+        updatedAt: new Date().toISOString(),
+      };
+
+      snapshotRef.current = nextSnapshot;
+      setSnapshot(nextSnapshot);
+      pendingWritesRef.current += 1;
+
+      const executeWrite = async (): Promise<StorageWriteResult> => {
+        try {
+          const result = await progressStore.save(nextSnapshot);
+          if (!result.ok) {
+            setStorageNotice(result.message);
+          }
+          return result;
+        } finally {
+          pendingWritesRef.current = Math.max(0, pendingWritesRef.current - 1);
+        }
+      };
+
+      const chained = writeQueueRef.current.then(executeWrite, executeWrite);
+      writeQueueRef.current = chained;
+      return chained;
     },
-    [snapshot],
+    [],
   );
 
   const updatePreferences = useCallback(
@@ -137,13 +163,14 @@ export function AppStateProvider({ children }: { readonly children: ReactNode })
   );
 
   const exportProgressJson = useCallback(
-    () => progressStore.exportJson(snapshot),
-    [snapshot],
+    () => progressStore.exportJson(snapshotRef.current),
+    [],
   );
 
   const importProgressJson = useCallback(async (rawJson: string): Promise<StorageWriteResult> => {
     const { result, snapshot: imported } = await progressStore.importJson(rawJson);
     if (result.ok && imported) {
+      snapshotRef.current = imported;
       setSnapshot(imported);
       setStorageNotice(null);
     } else if (!result.ok) {
@@ -176,7 +203,6 @@ export function AppStateProvider({ children }: { readonly children: ReactNode })
     };
   }, [snapshot.preferences, systemReducedMotion]);
 
-  // Синхронизация дизайн-токенов на <html>
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.focusMode = String(effective.focusMode);
@@ -187,7 +213,12 @@ export function AppStateProvider({ children }: { readonly children: ReactNode })
         : effective.reducedMotion
           ? 'reduced'
           : 'full';
-  }, [effective.focusMode, effective.highContrast, effective.reducedMotion, snapshot.preferences.motionPreference]);
+  }, [
+    effective.focusMode,
+    effective.highContrast,
+    effective.reducedMotion,
+    snapshot.preferences.motionPreference,
+  ]);
 
   const value = useMemo<AppStateContextValue>(
     () => ({
