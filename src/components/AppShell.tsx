@@ -5,13 +5,13 @@ import { useAppState } from '@/core/state/AppStateContext';
 import { experienceBus } from '@/core/state/experienceBus';
 
 const MENU_LINKS = [
-  { num: '01', to: '/', label: 'Главная — Центр знаний' },
-  { num: '02', to: '/directions/occupational-safety', label: 'Охрана труда (INDUSTRIAL WORLD)' },
-  { num: '03', to: '/courses/workplace-risks-and-ppe', label: 'Каталог и учебный курс' },
+  { num: '01', to: '/', label: 'Главная — Центр подготовки' },
+  { num: '02', to: '/directions/occupational-safety', label: 'Охрана труда' },
+  { num: '03', to: '/courses/workplace-risks-and-ppe', label: 'Учебная программа' },
   { num: '04', to: '/simulators/sim-ot-zone-check', label: 'Практический тренажёр' },
-  { num: '05', to: '/tests/test-ot-risks-ppe', label: 'Тестирование' },
+  { num: '05', to: '/tests/test-ot-risks-ppe', label: 'Проверка знаний' },
   { num: '06', to: '/profile', label: 'Личный кабинет и прогресс' },
-  { num: '07', to: '/settings', label: 'Настройки пространства' },
+  { num: '07', to: '/settings', label: 'Настройки платформы' },
 ] as const;
 
 export function AppShell({ children }: { readonly children: ReactNode }) {
@@ -49,7 +49,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
       if (timerId !== null) window.clearTimeout(timerId);
       timerId = window.setTimeout(() => {
         setTransitionLabel(null);
-      }, 650);
+      }, 620);
     });
 
     return () => {
@@ -92,7 +92,9 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
       {transitionLabel && (
         <div className="world-transition-veil no-print" aria-hidden="true">
           <div className="world-transition-card">
-            <span className="hero-eyebrow">Переход в пространство</span>
+            <span className="hero-eyebrow" style={{ justifyContent: 'center' }}>
+              Переход к направлению
+            </span>
             <strong className="world-transition-title">{transitionLabel}</strong>
           </div>
         </div>
@@ -113,7 +115,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
               type="button"
               className="btn btn-ghost"
               aria-pressed={snapshot.preferences.soundEnabled}
-              title="Атмосферный звук и отклики"
+              title="Атмосферное звуковое сопровождение"
               onClick={() => {
                 const next = !snapshot.preferences.soundEnabled;
                 void updatePreferences({ soundEnabled: next });
@@ -127,7 +129,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
               type="button"
               className="btn btn-ghost"
               aria-pressed={snapshot.preferences.focusMode}
-              title="Режим спокойного обучения без 3D-декора и звука"
+              title="Режим концентрации без 3D-декора и фоновой музыки"
               onClick={() => void updatePreferences({ focusMode: !snapshot.preferences.focusMode })}
             >
               {snapshot.preferences.focusMode ? 'FOCUS: ВКЛ' : 'FOCUS MODE'}
@@ -195,8 +197,8 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
           </nav>
 
           <p className="muted">
-            Знания, которые защищают жизнь. Графика: {effective.qualityTier} · Учебное ядро доступно
-            с клавиатуры и без WebGL.
+            Знания, которые защищают жизнь и здоровье. Графика: {effective.qualityTier} · Все
+            материалы доступны с клавиатуры и без WebGL.
           </p>
         </div>
       </dialog>
@@ -217,8 +219,8 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
 
       <footer className="app-footer no-print">
         <div className="container">
-          SAFETY UNIVERSE — КОД БЕЗОПАСНОСТИ · Версия v0.5 (эталонный вертикальный срез,
-          локальный ознакомительный режим).
+          SAFETY UNIVERSE — КОД БЕЗОПАСНОСТИ · v0.6 GENESIS REFORGE (локальный ознакомительный
+          режим, персональные данные не собираются).
         </div>
       </footer>
     </div>
