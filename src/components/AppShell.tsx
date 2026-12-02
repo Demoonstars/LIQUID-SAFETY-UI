@@ -11,12 +11,13 @@ const MENU_LINKS = [
   { num: '04', to: '/simulators/sim-ot-zone-check', label: 'Практический тренажёр' },
   { num: '05', to: '/tests/test-ot-risks-ppe', label: 'Тестирование' },
   { num: '06', to: '/profile', label: 'Личный кабинет и прогресс' },
-  { num: '07', to: '/settings', label: 'Настройки графики и доступности' },
+  { num: '07', to: '/settings', label: 'Настройки пространства' },
 ] as const;
 
 export function AppShell({ children }: { readonly children: ReactNode }) {
   const { effective, snapshot, storageNotice, updatePreferences, clearStorageNotice } = useAppState();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [transitionLabel, setTransitionLabel] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const location = useLocation();
@@ -38,6 +39,24 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   useEffect(() => {
     setMenuOpen(false);
   }, [location.pathname]);
+
+  useEffect(() => {
+    if (!effective.decorativeMotionAllowed) return undefined;
+
+    let timerId: number | null = null;
+    const unsub = experienceBus.on('worldTransition', ({ label }) => {
+      setTransitionLabel(label);
+      if (timerId !== null) window.clearTimeout(timerId);
+      timerId = window.setTimeout(() => {
+        setTransitionLabel(null);
+      }, 650);
+    });
+
+    return () => {
+      unsub();
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
+  }, [effective.decorativeMotionAllowed]);
 
   useEffect(() => {
     experienceBus.emit('menuToggle', menuOpen);
@@ -70,11 +89,23 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
       <div id="experience-stage-root" className="stage-backdrop" aria-hidden="true" />
       {isHome && <div className="hero-readability-scrim" aria-hidden="true" />}
 
+      {transitionLabel && (
+        <div className="world-transition-veil no-print" aria-hidden="true">
+          <div className="world-transition-card">
+            <span className="hero-eyebrow">Переход в пространство</span>
+            <strong className="world-transition-title">{transitionLabel}</strong>
+          </div>
+        </div>
+      )}
+
       <header className="app-header no-print">
         <div className="container header-inner">
           <Link to="/" className="brand-link">
             <span className="brand-dot" aria-hidden="true" />
-            <span>SAFETY UNIVERSE</span>
+            <span className="brand-stack">
+              <span className="brand-main">SAFETY UNIVERSE</span>
+              <span className="brand-sub">КОД БЕЗОПАСНОСТИ</span>
+            </span>
           </Link>
 
           <div className="header-actions">
@@ -82,6 +113,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
               type="button"
               className="btn btn-ghost"
               aria-pressed={snapshot.preferences.soundEnabled}
+              title="Атмосферный звук и отклики"
               onClick={() => {
                 const next = !snapshot.preferences.soundEnabled;
                 void updatePreferences({ soundEnabled: next });
@@ -95,13 +127,14 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
               type="button"
               className="btn btn-ghost"
               aria-pressed={snapshot.preferences.focusMode}
+              title="Режим спокойного обучения без 3D-декора и звука"
               onClick={() => void updatePreferences({ focusMode: !snapshot.preferences.focusMode })}
             >
               {snapshot.preferences.focusMode ? 'FOCUS: ВКЛ' : 'FOCUS MODE'}
             </button>
 
-            <Link to="/settings" className="btn btn-ghost">
-              Режим: {effective.qualityTier}
+            <Link to="/settings" className="btn btn-ghost" title="Настройки графики и доступности">
+              Настройки
             </Link>
 
             <button
@@ -162,7 +195,8 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
           </nav>
 
           <p className="muted">
-            Знания, которые защищают жизнь. Учебное ядро доступно с клавиатуры и без WebGL.
+            Знания, которые защищают жизнь. Графика: {effective.qualityTier} · Учебное ядро доступно
+            с клавиатуры и без WebGL.
           </p>
         </div>
       </dialog>
@@ -183,8 +217,8 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
 
       <footer className="app-footer no-print">
         <div className="container">
-          SAFETY UNIVERSE — КОД БЕЗОПАСНОСТИ · Версия v0.4 (архитектурная галерея, редакционная
-          типографика, локальный ознакомительный режим).
+          SAFETY UNIVERSE — КОД БЕЗОПАСНОСТИ · Версия v0.5 (эталонный вертикальный срез,
+          локальный ознакомительный режим).
         </div>
       </footer>
     </div>
