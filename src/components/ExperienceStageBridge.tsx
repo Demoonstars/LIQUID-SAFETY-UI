@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
+import { audioManager } from '@/audio/audioManager';
 import type { SceneId } from '@/core/contracts/engine';
 import { useAppState } from '@/core/state/AppStateContext';
+import { experienceBus } from '@/core/state/experienceBus';
 import type { ExperienceRuntime } from '@/engine/ExperienceRuntime';
 
 function resolveSceneForPath(pathname: string): SceneId | null {
@@ -15,16 +17,64 @@ function resolveSceneForPath(pathname: string): SceneId | null {
   return null;
 }
 
+function resolveAudioSceneForPath(pathname: string): SceneId | null {
+  if (pathname === '/') return 'hub';
+  if (
+    pathname.includes('occupational-safety') ||
+    pathname.includes('workplace-risks-and-ppe') ||
+    pathname.includes('sim-ot') ||
+    pathname.includes('test-ot')
+  ) {
+    return 'industrial';
+  }
+  return null;
+}
+
 export function ExperienceStageBridge() {
   const { effective, snapshot, updatePreferences } = useAppState();
   const location = useLocation();
   const runtimeRef = useRef<ExperienceRuntime | null>(null);
-  const cancelledRef = useRef(false);
+  const loadingRuntimeRef = useRef(false);
 
   const targetScene = resolveSceneForPath(location.pathname);
+  const targetAudioScene = resolveAudioSceneForPath(location.pathname);
+
+  // 1. Глобальное управление аудио (единый синглтон, независимый от Three.js)
+  useEffect(() => {
+    const onVisibility = () => audioManager.setVisibilityHidden(document.hidden);
+    document.addEventListener('visibilitychange', onVisibility);
+
+    const unsubExam = experienceBus.on('examAudioMute', (muted) => {
+      audioManager.setExamMuted(muted);
+    });
+    const unsubSfx = experienceBus.on('uiSound', (kind) => {
+      audioManager.playUiTone(kind);
+    });
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      unsubExam();
+      unsubSfx();
+    };
+  }, []);
 
   useEffect(() => {
-    cancelledRef.current = false;
+    audioManager.setFocusMode(snapshot.preferences.focusMode);
+    audioManager.setVolume(snapshot.preferences.soundVolume);
+    audioManager.setEnabled(snapshot.preferences.soundEnabled);
+  }, [
+    snapshot.preferences.focusMode,
+    snapshot.preferences.soundVolume,
+    snapshot.preferences.soundEnabled,
+  ]);
+
+  useEffect(() => {
+    void audioManager.setScene(targetAudioScene);
+  }, [targetAudioScene]);
+
+  // 2. Изолированное управление 3D-движком (без гонок и призрачных экземпляров)
+  useEffect(() => {
+    let effectCancelled = false;
 
     if (!effective.webglEnabled) {
       if (runtimeRef.current) {
@@ -34,44 +84,49 @@ export function ExperienceStageBridge() {
       return undefined;
     }
 
-    const mountRuntime = async () => {
+    const syncRuntime = async () => {
       const container = document.getElementById('experience-stage-root');
       if (!container) return;
 
       if (!runtimeRef.current) {
-        if (targetScene === null) {
+        if (targetScene === null || loadingRuntimeRef.current) {
           return;
         }
-        const mod = await import('@/engine/ExperienceRuntime');
-        if (cancelledRef.current) return;
 
-        runtimeRef.current = new mod.ExperienceRuntime(container, effective.qualityTier, {
-          onFatalWebglFailure: () => {
-            void updatePreferences({ qualityPreference: 'STATIC' });
-          },
-        });
+        loadingRuntimeRef.current = true;
+        try {
+          const mod = await import('@/engine/ExperienceRuntime');
+          if (effectCancelled || runtimeRef.current) return;
+
+          runtimeRef.current = new mod.ExperienceRuntime(container, effective.qualityTier, {
+            onFatalWebglFailure: () => {
+              void updatePreferences({ qualityPreference: 'STATIC' });
+            },
+          });
+        } finally {
+          loadingRuntimeRef.current = false;
+        }
       }
+
+      if (effectCancelled || !runtimeRef.current) return;
 
       const rt = runtimeRef.current;
       rt.setQualityPreference(snapshot.preferences.qualityPreference, effective.qualityTier);
       rt.setMotionAllowed(effective.decorativeMotionAllowed);
-      rt.setAudioState(effective.soundActive, snapshot.preferences.soundVolume);
       rt.syncScenarioState(snapshot.scenarios['sim-ot-zone-check'] ?? null);
       await rt.requestScene(targetScene);
     };
 
-    void mountRuntime();
+    void syncRuntime();
 
     return () => {
-      cancelledRef.current = true;
+      effectCancelled = true;
     };
   }, [
     effective.webglEnabled,
     effective.qualityTier,
     effective.decorativeMotionAllowed,
-    effective.soundActive,
     snapshot.preferences.qualityPreference,
-    snapshot.preferences.soundVolume,
     snapshot.scenarios,
     targetScene,
     updatePreferences,
