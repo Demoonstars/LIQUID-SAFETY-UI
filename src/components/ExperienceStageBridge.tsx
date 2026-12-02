@@ -55,6 +55,7 @@ export function ExperienceStageBridge() {
       const rt = runtimeRef.current;
       rt.setQualityPreference(snapshot.preferences.qualityPreference, effective.qualityTier);
       rt.setMotionAllowed(effective.decorativeMotionAllowed);
+      rt.setAudioState(effective.soundActive, snapshot.preferences.soundVolume);
       rt.syncScenarioState(snapshot.scenarios['sim-ot-zone-check'] ?? null);
       await rt.requestScene(targetScene);
     };
@@ -68,7 +69,9 @@ export function ExperienceStageBridge() {
     effective.webglEnabled,
     effective.qualityTier,
     effective.decorativeMotionAllowed,
+    effective.soundActive,
     snapshot.preferences.qualityPreference,
+    snapshot.preferences.soundVolume,
     snapshot.scenarios,
     targetScene,
     updatePreferences,
