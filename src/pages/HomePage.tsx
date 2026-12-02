@@ -37,10 +37,10 @@ export function HomePage() {
           </div>
 
           <h1 id="hero-heading" className="hero-title">
-            <span className="reveal-mask">
+            <span className="reveal-mask" style={{ display: 'block' }}>
               <span className="reveal-line reveal-delay-1">Безопасность</span>
-            </span>
-            <span className="reveal-mask">
+            </span>{' '}
+            <span className="reveal-mask" style={{ display: 'block' }}>
               <span className="reveal-line reveal-delay-2">
                 начинается со <em>знаний.</em>
               </span>
