@@ -12,7 +12,6 @@ function resolveSceneForPath(pathname: string): SceneId | null {
   ) {
     return 'industrial';
   }
-  // На уроках, тестах, в кабинете и настройках 3D приглушается/останавливается
   return null;
 }
 
@@ -40,6 +39,9 @@ export function ExperienceStageBridge() {
       if (!container) return;
 
       if (!runtimeRef.current) {
+        if (targetScene === null) {
+          return;
+        }
         const mod = await import('@/engine/ExperienceRuntime');
         if (cancelledRef.current) return;
 
