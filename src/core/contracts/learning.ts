@@ -1,4 +1,9 @@
-export type DirectionId = 'occupational-safety' | 'fire-safety' | 'first-aid' | 'civil-defense';
+export type DirectionId =
+  | 'occupational-safety'
+  | 'fire-safety'
+  | 'electrical-safety'
+  | 'first-aid'
+  | 'civil-defense';
 
 export type LegalUsageMode = 'informational' | 'corporate' | 'regulated';
 
@@ -16,7 +21,7 @@ export interface NormativeReference {
   readonly documentId: string;
   readonly title: string;
   readonly documentNumber: string;
-  readonly documentDate: string; // ISO YYYY-MM-DD
+  readonly documentDate: string;
   readonly revisionDate: string;
   readonly effectiveFrom: string;
   readonly effectiveTo?: string;
@@ -36,7 +41,7 @@ export interface Direction {
   readonly shortTitle: string;
   readonly worldTitle: string;
   readonly summary: string;
-  readonly sceneId: 'industrial' | 'fire' | 'life' | 'resilience';
+  readonly sceneId: 'industrial' | 'fire' | 'electrical' | 'life' | 'resilience';
   readonly accentToken: string;
   readonly order: number;
   readonly isEnabled: boolean;
@@ -50,9 +55,6 @@ export interface LessonSelfCheck {
   readonly explanation: string;
 }
 
-/**
- * 7-шаговая методическая структура урока.
- */
 export interface Lesson {
   readonly id: string;
   readonly lessonVersion: string;
@@ -78,6 +80,8 @@ export interface Lesson {
     readonly analysis: string;
     readonly takeaway: string;
   };
+  /** Сноска для обобщённых программ: что уточняется на месте в конкретной организации */
+  readonly organizationScopeNote?: string;
   readonly selfCheck: LessonSelfCheck;
   readonly keyTakeaways: readonly string[];
   readonly normativeRefIds: readonly string[];
