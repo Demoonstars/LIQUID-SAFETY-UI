@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { AmbientAudioEngine } from '@/audio/AmbientAudioEngine';
 import type {
   ExperienceRuntimeContract,
   QualityProfile,
@@ -8,6 +9,7 @@ import type {
 import type { DirectionId } from '@/core/contracts/learning';
 import type { QualityPreference, QualityTier } from '@/core/contracts/preferences';
 import type { ScenarioRunState } from '@/core/contracts/scenario';
+import { experienceBus } from '@/core/state/experienceBus';
 import { HubScene } from '@/scenes/HubScene';
 import { IndustrialScene } from '@/scenes/IndustrialScene';
 import { QualityManager } from './QualityManager';
@@ -18,6 +20,9 @@ export interface RuntimeCallbacks {
   readonly onQualityAdjusted?: (tier: QualityTier) => void;
 }
 
+const UI_BLOCKING_SELECTOR =
+  'button, a, input, select, textarea, label, dialog, header, footer, .reading-surface, .panel, .notice-banner';
+
 export class ExperienceRuntime implements ExperienceRuntimeContract {
   activeSceneId: SceneId | null = null;
   contextLost = false;
@@ -26,13 +31,16 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
   private readonly callbacks: RuntimeCallbacks;
   private readonly registry = new ResourceRegistry();
   private readonly qualityManager: QualityManager;
+  private readonly audioEngine = new AmbientAudioEngine();
   private readonly scenes = new Map<SceneId, SceneContract>();
+  private readonly unsubscribers: Array<() => void> = [];
 
   private renderer: THREE.WebGLRenderer | null = null;
   private rafId: number | null = null;
   private lastFrameTimeMs = 0;
   private pageHidden = false;
   private motionAllowed = true;
+  private lastHoveredObjectId: string | null = null;
 
   private currentTransitionId = 0;
   private activeAbortController: AbortController | null = null;
@@ -45,6 +53,7 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
     this.initRenderer();
     this.registerScenes();
     this.bindEvents();
+    this.bindBus();
   }
 
   private initRenderer(): void {
@@ -62,7 +71,7 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
       });
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.05;
+      renderer.toneMappingExposure = 1.06;
       renderer.shadowMap.enabled =
         this.qualityManager.getActiveProfile().effects.dynamicShadows !== 'none';
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -87,10 +96,28 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
     this.scenes.set('industrial', new IndustrialScene(this.registry));
   }
 
+  private bindBus(): void {
+    this.unsubscribers.push(
+      experienceBus.on('directionHover', (directionId) => {
+        this.setHighlightedDirection(directionId);
+      }),
+      experienceBus.on('menuToggle', (open) => {
+        const hub = this.scenes.get('hub');
+        if (hub instanceof HubScene) hub.setMenuOpen(open);
+        const industrial = this.scenes.get('industrial');
+        if (industrial instanceof IndustrialScene) industrial.setMenuOpen(open);
+      }),
+      experienceBus.on('uiSound', (kind) => {
+        this.audioEngine.playUiTone(kind);
+      }),
+    );
+  }
+
   private bindEvents(): void {
     window.addEventListener('resize', this.handleResize);
     document.addEventListener('visibilitychange', this.onVisibilityEvent);
     window.addEventListener('pointermove', this.onPointerMove, { passive: true });
+    window.addEventListener('click', this.onStageClick);
 
     const canvas = this.renderer?.domElement;
     if (canvas) {
@@ -103,6 +130,11 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
     this.handleVisibilityChange(document.hidden);
   };
 
+  private isOverBlockingUi(target: EventTarget | null): boolean {
+    if (!(target instanceof Element)) return false;
+    return target.closest(UI_BLOCKING_SELECTOR) !== null;
+  }
+
   private readonly onPointerMove = (event: PointerEvent): void => {
     if (event.pointerType !== 'mouse') return;
     const nx = (event.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
@@ -112,7 +144,41 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
     if (hub instanceof HubScene) hub.setPointerNormalized(nx, ny);
 
     const industrial = this.scenes.get('industrial');
-    if (industrial instanceof IndustrialScene) industrial.setPointerNormalized(nx, ny);
+    if (industrial instanceof IndustrialScene) {
+      industrial.setPointerNormalized(nx, ny);
+
+      if (this.activeSceneId === 'industrial' && !this.isOverBlockingUi(event.target)) {
+        const hovered = industrial.updateHoverAt(nx, ny);
+        if (hovered !== this.lastHoveredObjectId) {
+          this.lastHoveredObjectId = hovered;
+          experienceBus.emit('scenarioObjectHovered', { objectId: hovered });
+          if (hovered) {
+            this.audioEngine.playUiTone('hover');
+          }
+        }
+      } else if (this.lastHoveredObjectId !== null) {
+        this.lastHoveredObjectId = null;
+        industrial.updateHoverAt(99, 99);
+        experienceBus.emit('scenarioObjectHovered', { objectId: null });
+      }
+    }
+  };
+
+  private readonly onStageClick = (event: MouseEvent): void => {
+    if (this.activeSceneId !== 'industrial') return;
+    if (this.isOverBlockingUi(event.target)) return;
+
+    const industrial = this.scenes.get('industrial');
+    if (!(industrial instanceof IndustrialScene)) return;
+
+    const nx = (event.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+    const ny = -((event.clientY / Math.max(1, window.innerHeight)) * 2 - 1);
+    const picked = industrial.pickObject(nx, ny);
+
+    if (picked) {
+      this.audioEngine.playUiTone('click');
+      experienceBus.emit('scenarioObjectClicked', { objectId: picked });
+    }
   };
 
   private readonly onWebglContextLost = (event: Event): void => {
@@ -152,6 +218,10 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
     if (industrial instanceof IndustrialScene) industrial.setMotionAllowed(allowed);
   }
 
+  setAudioState(enabled: boolean, volume: number): void {
+    this.audioEngine.setState(enabled, volume);
+  }
+
   setHighlightedDirection(directionId: DirectionId | null): void {
     const hub = this.scenes.get('hub');
     if (hub instanceof HubScene) {
@@ -177,6 +247,7 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
   }
 
   async requestScene(sceneId: SceneId | null): Promise<void> {
+    this.audioEngine.setScene(sceneId);
     if (!this.renderer || this.contextLost) return;
 
     this.currentTransitionId += 1;
@@ -275,6 +346,8 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
 
   handleVisibilityChange(hidden: boolean): void {
     this.pageHidden = hidden;
+    this.audioEngine.setVisibilityHidden(hidden);
+
     if (hidden) {
       this.stopLoop();
       if (this.activeSceneId) {
@@ -334,9 +407,15 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
     this.stopLoop();
     this.activeAbortController?.abort();
 
+    for (const unsub of this.unsubscribers) {
+      unsub();
+    }
+    this.unsubscribers.length = 0;
+
     window.removeEventListener('resize', this.handleResize);
     document.removeEventListener('visibilitychange', this.onVisibilityEvent);
     window.removeEventListener('pointermove', this.onPointerMove);
+    window.removeEventListener('click', this.onStageClick);
 
     const canvas = this.renderer?.domElement;
     if (canvas) {
@@ -349,6 +428,7 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
     }
     this.scenes.clear();
     this.registry.disposeAll();
+    this.audioEngine.destroy();
 
     this.renderer?.dispose();
     this.renderer = null;
