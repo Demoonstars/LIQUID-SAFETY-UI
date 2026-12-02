@@ -96,7 +96,7 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
       });
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.08;
+      renderer.toneMappingExposure = 1.04;
       renderer.shadowMap.enabled =
         !this.isSoftwareRenderer && profile.effects.dynamicShadows !== 'none';
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -158,6 +158,7 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
 
   private bindEvents(): void {
     window.addEventListener('resize', this.handleResize);
+    window.addEventListener('scroll', this.onScroll, { passive: true });
     document.addEventListener('visibilitychange', this.onVisibilityEvent);
     window.addEventListener('pointermove', this.onPointerMove, { passive: true });
     window.addEventListener('click', this.onStageClick);
@@ -168,6 +169,14 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
       canvas.addEventListener('webglcontextrestored', this.onWebglContextRestored);
     }
   }
+
+  private readonly onScroll = (): void => {
+    const hub = this.scenes.get('hub');
+    if (hub instanceof HubScene) {
+      const maxScroll = Math.max(1, window.innerHeight * 0.85);
+      hub.setScrollProgress(window.scrollY / maxScroll);
+    }
+  };
 
   private readonly onVisibilityEvent = (): void => {
     this.handleVisibilityChange(document.hidden);
@@ -250,7 +259,6 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
   };
 
   setQualityPreference(preference: QualityPreference, fallbackAutoTier: QualityTier): void {
-    // На программном рендерере (SwiftShader / без GPU) AUTO всегда держит безопасный LITE
     const safeAutoTier: QualityTier = this.isSoftwareRenderer ? 'LITE' : fallbackAutoTier;
     const profile = this.qualityManager.setPreference(preference, safeAutoTier);
     this.applyProfileToRuntime(profile);
@@ -354,6 +362,7 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
 
       this.activeSceneId = sceneId;
       targetScene.activate();
+      this.onScroll();
       this.handleResize();
       this.startLoop();
     } catch {
@@ -490,7 +499,6 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
 
   private scheduleNextFrame(stepFrame: (nowMs: number) => void): void {
     if (this.isSoftwareRenderer) {
-      // На программном рендерере оставляем окну браузера паузу между кадрами для мгновенного отклика UI
       this.softTimerId = window.setTimeout(() => {
         this.softTimerId = null;
         stepFrame(performance.now());
@@ -525,6 +533,7 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
     this.unsubscribers.length = 0;
 
     window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('scroll', this.onScroll);
     document.removeEventListener('visibilitychange', this.onVisibilityEvent);
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('click', this.onStageClick);
