@@ -34,7 +34,7 @@ export function HomePage() {
     if (effective.decorativeMotionAllowed) {
       experienceBus.emit('worldTransition', {
         directionId: dir.id,
-        label: `${dir.worldTitle} — ${dir.title}`,
+        label: dir.title,
       });
       window.setTimeout(() => {
         navigate(`/directions/${dir.slug}`);
@@ -50,24 +50,25 @@ export function HomePage() {
         <div className="hero-content">
           <div className="reveal-mask">
             <span className="hero-eyebrow reveal-line">
-              Международный центр знаний по безопасности
+              Код безопасности · Платформа подготовки
             </span>
           </div>
 
           <h1 id="hero-heading" className="hero-title">
-            <span className="reveal-mask" style={{ display: 'block' }}>
+            <span className="reveal-mask">
               <span className="reveal-line reveal-delay-1">Безопасность</span>
             </span>{' '}
-            <span className="reveal-mask" style={{ display: 'block' }}>
+            <span className="reveal-mask">
               <span className="reveal-line reveal-delay-2">
-                начинается со <em>знаний.</em>
+                начинается со <span className="hero-highlight">знаний.</span>
               </span>
             </span>
           </h1>
 
           <p className="hero-subtitle reveal-line reveal-delay-3">
-            Современная образовательная среда для развития знаний и практических навыков в области
-            безопасности человека.
+            Интерактивная образовательная среда для формирования практических навыков охраны труда,
+            пожарной и электробезопасности, оказания первой помощи и действий при чрезвычайных
+            ситуациях.
           </p>
 
           <div className="btn-row reveal-line reveal-delay-3">
@@ -90,7 +91,7 @@ export function HomePage() {
         </div>
 
         <button type="button" className="scroll-cue no-print" onClick={scrollToDirections}>
-          <span>Исследовать миры</span>
+          <span>К направлениям подготовки</span>
           <span aria-hidden="true">↓</span>
         </button>
       </section>
@@ -102,16 +103,16 @@ export function HomePage() {
       >
         <div className="section-bar">
           <h2 id="directions-heading" style={{ margin: 0 }}>
-            Направления обучения
+            Направления подготовки
           </h2>
           <span className="section-status-pill">
             {effective.focusMode
               ? 'FOCUS MODE активен'
-              : `Пространство: ${effective.qualityTier}`}
+              : `Пять программ · Режим графики: ${effective.qualityTier}`}
           </span>
         </div>
 
-        <div className="grid-cards">
+        <div className="directions-grid-5">
           {ALL_DIRECTIONS.map((dir) => (
             <article
               key={dir.id}
@@ -132,18 +133,18 @@ export function HomePage() {
               <p className="muted" style={{ margin: 0 }}>
                 {dir.summary}
               </p>
-              <div style={{ marginTop: 'auto', paddingTop: '0.5rem' }}>
+              <div style={{ marginTop: 'auto', paddingTop: '8px' }}>
                 {dir.isEnabled ? (
                   <button
                     type="button"
                     className="btn btn-primary"
                     onClick={() => handleEnterDirection(dir)}
                   >
-                    Войти в мир
+                    Открыть направление
                   </button>
                 ) : (
                   <button type="button" className="btn" disabled>
-                    После полировки эталона ОТ
+                    Подготовка программы
                   </button>
                 )}
               </div>
