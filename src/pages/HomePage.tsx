@@ -19,42 +19,74 @@ export function HomePage() {
     };
   }, []);
 
+  const scrollToDirections = () => {
+    experienceBus.emit('uiSound', 'click');
+    document.getElementById('directions-grid')?.scrollIntoView({
+      behavior: effective.reducedMotion ? 'auto' : 'smooth',
+    });
+  };
+
   return (
     <div className="stack-lg">
-      <section className="hero" aria-labelledby="hero-heading">
-        <span className="badge">Международный центр знаний по безопасности</span>
-        <h1 id="hero-heading" className="hero-title">
-          Безопасность начинается со знаний.
-        </h1>
-        <p className="hero-subtitle">
-          Современная образовательная среда для развития знаний и практических навыков в области
-          безопасности человека.
-        </p>
-        <div className="btn-row">
-          <Link
-            to={`/courses/${OT_DEMO_COURSE_SLUG}`}
-            className="btn btn-primary"
-            onClick={() => experienceBus.emit('uiSound', 'click')}
-          >
-            Начать обучение
-          </Link>
-          <a href="#directions-grid" className="btn">
-            Выбрать направление
-          </a>
-          {hasProgress && (
-            <Link to="/profile" className="btn btn-ghost">
-              Продолжить обучение
+      <section className="hero hero-stage" aria-labelledby="hero-heading">
+        <div className="hero-content">
+          <div className="reveal-mask">
+            <span className="hero-eyebrow reveal-line">
+              Международный центр знаний по безопасности
+            </span>
+          </div>
+
+          <h1 id="hero-heading" className="hero-title">
+            <span className="reveal-mask">
+              <span className="reveal-line reveal-delay-1">Безопасность</span>
+            </span>
+            <span className="reveal-mask">
+              <span className="reveal-line reveal-delay-2">
+                начинается со <em>знаний.</em>
+              </span>
+            </span>
+          </h1>
+
+          <p className="hero-subtitle reveal-line reveal-delay-3">
+            Современная образовательная среда для развития знаний и практических навыков в области
+            безопасности человека.
+          </p>
+
+          <div className="btn-row reveal-line reveal-delay-3">
+            <Link
+              to={`/courses/${OT_DEMO_COURSE_SLUG}`}
+              className="btn btn-primary"
+              onClick={() => experienceBus.emit('uiSound', 'click')}
+            >
+              Начать обучение
             </Link>
-          )}
+            <button type="button" className="btn" onClick={scrollToDirections}>
+              Выбрать направление
+            </button>
+            {hasProgress && (
+              <Link to="/profile" className="btn btn-ghost">
+                Продолжить обучение
+              </Link>
+            )}
+          </div>
         </div>
+
+        <button type="button" className="scroll-cue no-print" onClick={scrollToDirections}>
+          <span>Исследовать миры</span>
+          <span aria-hidden="true">↓</span>
+        </button>
       </section>
 
-      <section id="directions-grid" aria-labelledby="directions-heading" className="stack-md">
-        <div className="header-inner">
+      <section
+        id="directions-grid"
+        aria-labelledby="directions-heading"
+        className="stack-md directions-section"
+      >
+        <div className="section-bar">
           <h2 id="directions-heading" style={{ margin: 0 }}>
             Направления обучения
           </h2>
-          <span className="muted">
+          <span className="section-status-pill">
             Графика: {effective.qualityTier} ·{' '}
             {effective.focusMode ? 'FOCUS MODE активен' : 'Стандартный режим'}
           </span>
