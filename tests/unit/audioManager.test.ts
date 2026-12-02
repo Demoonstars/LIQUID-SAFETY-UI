@@ -88,12 +88,14 @@ describe('AudioManager (P0 приемка аудиодвижка)', () => {
     await vi.runAllTimersAsync();
 
     for (let i = 0; i < 20; i += 1) {
-      await mgr.setScene('industrial');
+      const toInd = mgr.setScene('industrial');
       await vi.runAllTimersAsync();
+      await toInd;
       expect(mgr.getPlayingScenes()).toEqual(['industrial']);
 
-      await mgr.setScene('hub');
+      const toHub = mgr.setScene('hub');
       await vi.runAllTimersAsync();
+      await toHub;
       expect(mgr.getPlayingScenes()).toEqual(['hub']);
     }
 
@@ -105,11 +107,9 @@ describe('AudioManager (P0 приемка аудиодвижка)', () => {
     const mgr = createTestManager(300);
     mgr.setEnabled(true);
 
-    // Пока play() ещё грузится (150 мс), пользователь выключает звук
     await vi.advanceTimersByTimeAsync(150);
     mgr.setEnabled(false);
 
-    // Доигрываем все таймеры — трек обязан остаться на паузе
     await vi.runAllTimersAsync();
     expect(mgr.getPlayingScenes()).toEqual([]);
     mgr.dispose();
@@ -120,10 +120,15 @@ describe('AudioManager (P0 приемка аудиодвижка)', () => {
     mgr.setEnabled(true);
     await vi.runAllTimersAsync();
 
-    const p1 = mgr.setScene('industrial');
-    const p2 = mgr.setScene('fire');
-    const p3 = mgr.setScene('hub');
-    await Promise.all([p1, p2, p3]);
+    const allTransitions = Promise.all([
+      mgr.setScene('industrial'),
+      mgr.setScene('fire'),
+      mgr.setScene('hub'),
+    ]);
+
+    // Сначала продвигаем виртуальные таймеры (80мс play + кроссфейд), затем ждём завершения промисов
+    await vi.runAllTimersAsync();
+    await allTransitions;
     await vi.runAllTimersAsync();
 
     expect(mgr.getPlayingScenes()).toEqual(['hub']);
