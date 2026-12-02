@@ -12,6 +12,7 @@ export class QualityManager {
   private emaFrameMs = 16.67;
   private overBudgetAccumMs = 0;
   private underBudgetAccumMs = 0;
+  private consecutiveStallFrames = 0;
   private lastSwitchAtMs = 0;
   private transitionInProgress = false;
 
@@ -35,6 +36,7 @@ export class QualityManager {
     this.preference = preference;
     this.overBudgetAccumMs = 0;
     this.underBudgetAccumMs = 0;
+    this.consecutiveStallFrames = 0;
 
     if (preference === 'AUTO') {
       this.activeTier = fallbackAutoTier;
@@ -49,19 +51,29 @@ export class QualityManager {
     this.activeTier = tier;
     this.overBudgetAccumMs = 0;
     this.underBudgetAccumMs = 0;
+    this.consecutiveStallFrames = 0;
     this.lastSwitchAtMs = performance.now();
     return this.getActiveProfile();
   }
 
-  /**
-   * Замер фактического времени кадра. Возвращает новый профиль, если сработал гистерезис.
-   */
   recordFrame(deltaMs: number): QualityProfile | null {
     if (this.preference !== 'AUTO' || this.activeTier === 'STATIC') {
       return null;
     }
 
-    // Отбрасываем выбросы после сворачивания вкладки (> 250 мс)
+    // Экстренное понижение при тяжёлом зависании кадров (> 220 мс подряд)
+    if (deltaMs > 220) {
+      this.consecutiveStallFrames += 1;
+      if (this.consecutiveStallFrames >= 3) {
+        const nextLower = this.stepTier(1);
+        if (nextLower !== this.activeTier) {
+          return this.forceTier(nextLower);
+        }
+      }
+    } else {
+      this.consecutiveStallFrames = 0;
+    }
+
     const clampedMs = Math.min(Math.max(deltaMs, 1), 250);
     this.emaFrameMs = this.emaFrameMs * 0.9 + clampedMs * 0.1;
 
@@ -106,7 +118,6 @@ export class QualityManager {
   private stepTier(direction: 1 | -1): QualityTier {
     const idx = QUALITY_ORDER_DESC.indexOf(this.activeTier);
     if (idx === -1) return 'BALANCED';
-    // Не опускаем AUTO в STATIC автоматически, если WebGL жив; минимум LITE
     const maxIndex = QUALITY_ORDER_DESC.indexOf('LITE');
     const nextIdx = Math.max(0, Math.min(maxIndex, idx + direction));
     return QUALITY_ORDER_DESC[nextIdx] ?? 'BALANCED';
