@@ -67,18 +67,13 @@ test.describe('SAFETY UNIVERSE — Вертикальный срез «Охра�
     expect(hasHorizontalOverflow).toBe(false);
   });
 
-  test('Меню открывается с клавиатуры, закрывается по Escape и возвращает фокус', async ({
+  test('Меню открывается с клавиатуры после заставки, закрывается по Escape и возвращает фокус', async ({
     page,
   }) => {
     await page.goto('./#/');
 
-    const skipBtn = page.getByRole('button', { name: /Войти в центр знаний/i });
-    try {
-      await skipBtn.waitFor({ state: 'visible', timeout: 1500 });
-      await skipBtn.click();
-    } catch {
-      // Прелодер не запускался (например, при reduced-motion)
-    }
+    // Дожидаемся естественного завершения прелодера «Зарождение звезды»
+    await page.locator('.preloader-overlay').waitFor({ state: 'detached', timeout: 8000 });
 
     const menuTrigger = page.getByRole('button', { name: 'Меню' });
     await menuTrigger.click();
