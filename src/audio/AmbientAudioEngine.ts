@@ -31,6 +31,7 @@ export class AmbientAudioEngine {
   private volume = 0.4;
   private activeScene: SceneId = 'hub';
   private dimmedForReading = false;
+  private examMuted = false;
   private pageHidden = false;
   private gestureBound = false;
 
@@ -122,7 +123,7 @@ export class AmbientAudioEngine {
   }
 
   private readonly onUserGesture = (): void => {
-    if (!this.enabled || this.pageHidden) return;
+    if (!this.enabled || this.pageHidden || this.examMuted) return;
 
     if (this.ctx && this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {});
@@ -147,7 +148,7 @@ export class AmbientAudioEngine {
     this.enabled = enabled;
     this.volume = Math.max(0, Math.min(1, volume));
 
-    if (enabled) {
+    if (enabled && !this.examMuted) {
       this.ensureSynthInitialized();
       if (this.hasActiveMp3Track(this.activeScene)) {
         const player = this.ensureMp3Player(this.activeScene);
@@ -163,12 +164,23 @@ export class AmbientAudioEngine {
     this.syncPlaybackLevels();
   }
 
+  setExamMuted(muted: boolean): void {
+    this.examMuted = muted;
+    if (!muted && this.enabled && !this.pageHidden && this.hasActiveMp3Track(this.activeScene)) {
+      const player = this.ensureMp3Player(this.activeScene);
+      if (player && player.paused) {
+        void player.play().catch(() => {});
+      }
+    }
+    this.syncPlaybackLevels();
+  }
+
   setScene(sceneId: SceneId | null): void {
     this.dimmedForReading = sceneId === null;
     const resolved = sceneId ?? 'hub';
     this.activeScene = resolved;
 
-    if (this.enabled && !this.pageHidden && this.hasActiveMp3Track(resolved)) {
+    if (this.enabled && !this.pageHidden && !this.examMuted && this.hasActiveMp3Track(resolved)) {
       const player = this.ensureMp3Player(resolved);
       if (player && player.paused) {
         void player.play().catch(() => {});
@@ -211,7 +223,7 @@ export class AmbientAudioEngine {
       return;
     }
 
-    if (this.enabled) {
+    if (this.enabled && !this.examMuted) {
       if (this.ctx && this.ctx.state === 'suspended') {
         void this.ctx.resume().catch(() => {});
       }
@@ -226,11 +238,10 @@ export class AmbientAudioEngine {
   }
 
   private syncPlaybackLevels(): void {
-    const canPlay = this.enabled && !this.pageHidden;
+    const canPlay = this.enabled && !this.pageHidden && !this.examMuted;
     const mp3Active = canPlay && this.hasActiveMp3Track(this.activeScene);
     const readingScale = this.dimmedForReading ? 0.42 : 1;
 
-    // Если активен MP3 из Suno — мягко убираем процедурный дрон, иначе играем его
     const synthTarget = canPlay && !mp3Active ? this.volume * 0.08 * readingScale : 0;
     this.rampSynthGain(synthTarget, 0.55);
 
@@ -245,7 +256,8 @@ export class AmbientAudioEngine {
       let needsAnotherFrame = false;
 
       for (const [sceneId, player] of this.mp3Players.entries()) {
-        const shouldPlayThis = canPlay && sceneId === this.activeScene && !this.failedTracks.has(sceneId);
+        const shouldPlayThis =
+          canPlay && sceneId === this.activeScene && !this.failedTracks.has(sceneId);
         const targetVolume = shouldPlayThis
           ? Math.min(1, this.volume * 0.62 * readingScale)
           : 0;
