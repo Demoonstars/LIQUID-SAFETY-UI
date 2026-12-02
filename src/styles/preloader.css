@@ -1,196 +1,122 @@
 .preloader-overlay {
   position: fixed;
   inset: 0;
-  z-index: 60;
-  background: radial-gradient(circle at 50% 44%, #1c2738 0%, #0b0f15 72%);
+  z-index: 70;
+  background: #060910;
   color: var(--text-primary);
   display: grid;
   place-items: center;
-  padding: clamp(1rem, 4vw, 2.5rem);
+  overflow: hidden;
   opacity: 1;
-  transition: opacity 360ms var(--ease-expressive), transform 360ms var(--ease-expressive);
+  transition: opacity 520ms var(--ease-expressive), transform 520ms var(--ease-expressive);
 }
 
 .preloader-overlay.is-closing {
   opacity: 0;
-  transform: scale(1.03);
+  transform: scale(1.04);
   pointer-events: none;
 }
 
-.preloader-card {
+.preloader-canvas {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  max-width: 580px;
+  height: 100%;
+  display: block;
+}
+
+.preloader-content {
+  position: relative;
+  z-index: 2;
   display: grid;
   justify-items: center;
   text-align: center;
-  gap: var(--space-4);
+  gap: var(--space-3);
+  padding: var(--space-6);
+  max-width: 680px;
+  pointer-events: none;
 }
 
-.core-emblem {
-  position: relative;
-  width: 172px;
-  height: 172px;
-  display: grid;
-  place-items: center;
+.preloader-act {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgba(240, 184, 92, 0.9);
+  min-height: 1.2em;
 }
 
-.core-wave {
-  position: absolute;
-  inset: -14px;
-  border-radius: 50%;
-  border: 1px solid rgba(227, 168, 60, 0.35);
-  animation: waveExpand 2.2s var(--ease-expressive) infinite;
-}
-
-.core-ring {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  border: 1.5px solid rgba(243, 246, 250, 0.25);
-  animation: coreSpinSlow 9s linear infinite;
-}
-
-.core-ring-inner {
-  position: absolute;
-  inset: 26px;
-  border-radius: 50%;
-  border: 2px solid var(--accent-primary);
-  border-bottom-color: transparent;
-  animation: coreSpinReverse 3.2s linear infinite;
-}
-
-.core-elements {
-  position: absolute;
-  inset: 10px;
-  animation: coreSpinSlow 14s linear infinite;
-}
-
-.core-node {
-  position: absolute;
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  opacity: 0.2;
-  transform: scale(0.6);
-  transition:
-    transform 450ms var(--ease-expressive),
-    opacity 450ms var(--ease-expressive),
-    box-shadow 450ms var(--ease-expressive);
-}
-
-.preloader-overlay[data-act='2'] .core-node,
-.preloader-overlay[data-act='3'] .core-node,
-.preloader-overlay[data-act='4'] .core-node {
-  opacity: 1;
-  transform: scale(1);
-}
-
-.core-node.n-ot {
-  top: 0;
-  left: 50%;
-  margin-left: -6.5px;
-  background: var(--world-industrial);
-  box-shadow: 0 0 14px var(--world-industrial);
-}
-.core-node.n-fire {
-  right: 0;
-  top: 50%;
-  margin-top: -6.5px;
-  background: var(--world-fire);
-  box-shadow: 0 0 14px var(--world-fire);
-}
-.core-node.n-life {
-  bottom: 0;
-  left: 50%;
-  margin-left: -6.5px;
-  background: var(--world-life);
-  box-shadow: 0 0 14px var(--world-life);
-}
-.core-node.n-go {
-  left: 0;
-  top: 50%;
-  margin-top: -6.5px;
-  background: var(--world-resilience);
-  box-shadow: 0 0 14px var(--world-resilience);
-}
-
-.core-center-dot {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, #fff5dd, #e3a83c 65%, #a86c14);
-  box-shadow: 0 0 36px rgba(227, 168, 60, 0.85);
-  animation: corePulse 2s var(--ease-expressive) infinite;
-}
-
-.preloader-title {
+.preloader-logo {
   margin: 0;
   font-family: var(--font-display);
-  font-size: clamp(1.35rem, 3.2vw, 2rem);
-  letter-spacing: 0.04em;
-  opacity: 0.88;
-  transition: opacity 400ms var(--ease-expressive), transform 400ms var(--ease-expressive);
+  font-weight: 800;
+  font-size: clamp(1.7rem, 5vw, 3.4rem);
+  letter-spacing: 0.16em;
+  line-height: 1.06;
+  background: linear-gradient(
+    105deg,
+    #ffffff 0%,
+    #ffffff 36%,
+    #ffe3a3 50%,
+    #ffffff 64%,
+    #d6e2f5 100%
+  );
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  opacity: 0;
+  transform: translateY(18px) scale(0.97);
+  transition:
+    opacity 620ms var(--ease-expressive),
+    transform 620ms var(--ease-expressive);
 }
 
-.preloader-overlay[data-act='3'] .preloader-title,
-.preloader-overlay[data-act='4'] .preloader-title {
+.preloader-logo.is-visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  animation: preloaderSheen 1.8s var(--ease-expressive) 1 forwards;
+}
+
+.preloader-slogan {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: clamp(0.95rem, 1.8vw, 1.15rem);
+  color: #cbd5e4;
+  letter-spacing: 0.04em;
+  opacity: 0;
+  transform: translateY(12px);
+  transition:
+    opacity 540ms var(--ease-expressive) 140ms,
+    transform 540ms var(--ease-expressive) 140ms;
+}
+
+.preloader-slogan.is-visible {
   opacity: 1;
   transform: translateY(0);
 }
 
-.preloader-tagline {
-  margin: 0;
-  font-size: 1rem;
-}
-
-.preloader-steps {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
-.preloader-step {
-  width: 30px;
-  height: 3px;
+.preloader-progress-track {
+  width: min(260px, 68vw);
+  height: 2px;
   border-radius: 999px;
-  background: rgba(243, 246, 250, 0.18);
-  transition: background-color 320ms var(--ease-standard), width 320ms var(--ease-expressive);
+  background: rgba(242, 245, 250, 0.14);
+  overflow: hidden;
+  margin-top: var(--space-2);
 }
 
-.preloader-step.is-active {
-  width: 42px;
-  background: var(--accent-primary);
+.preloader-progress-bar {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #48b8ff, #f0b85c, #f46838);
+  transition: width 120ms linear;
 }
 
-@keyframes waveExpand {
+@keyframes preloaderSheen {
   0% {
-    transform: scale(0.75);
-    opacity: 0.65;
+    background-position: 110% 0;
   }
   100% {
-    transform: scale(1.38);
-    opacity: 0;
-  }
-}
-
-@keyframes corePulse {
-  0%,
-  100% {
-    transform: scale(0.94);
-  }
-  50% {
-    transform: scale(1.08);
-  }
-}
-
-@keyframes coreSpinSlow {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes coreSpinReverse {
-  to {
-    transform: rotate(-360deg);
+    background-position: -30% 0;
   }
 }
