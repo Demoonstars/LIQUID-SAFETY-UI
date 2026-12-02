@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AmbientAudioEngine } from '@/audio/AmbientAudioEngine';
+import { audioManager } from '@/audio/audioManager';
 import type {
   ExperienceRuntimeContract,
   QualityProfile,
@@ -45,7 +45,6 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
   private readonly callbacks: RuntimeCallbacks;
   private readonly registry = new ResourceRegistry();
   private readonly qualityManager: QualityManager;
-  private readonly audioEngine = new AmbientAudioEngine();
   private readonly scenes = new Map<SceneId, SceneContract>();
   private readonly unsubscribers: Array<() => void> = [];
 
@@ -96,7 +95,7 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
       });
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.04;
+      renderer.toneMappingExposure = 1.06;
       renderer.shadowMap.enabled =
         !this.isSoftwareRenderer && profile.effects.dynamicShadows !== 'none';
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -150,17 +149,11 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
           hub.triggerPortalDive(directionId);
         }
       }),
-      experienceBus.on('examAudioMute', (muted) => {
-        this.audioEngine.setExamMuted(muted);
-      }),
       experienceBus.on('menuToggle', (open) => {
         const hub = this.scenes.get('hub');
         if (hub instanceof HubScene) hub.setMenuOpen(open);
         const industrial = this.scenes.get('industrial');
         if (industrial instanceof IndustrialScene) industrial.setMenuOpen(open);
-      }),
-      experienceBus.on('uiSound', (kind) => {
-        this.audioEngine.playUiTone(kind);
       }),
     );
   }
@@ -214,7 +207,7 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
           this.lastHoveredObjectId = hovered;
           experienceBus.emit('scenarioObjectHovered', { objectId: hovered });
           if (hovered) {
-            this.audioEngine.playUiTone('hover');
+            audioManager.playUiTone('hover');
           }
         }
       } else if (this.lastHoveredObjectId !== null) {
@@ -237,7 +230,7 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
     const picked = industrial.pickObject(nx, ny);
 
     if (picked) {
-      this.audioEngine.playUiTone('click');
+      audioManager.playUiTone('click');
       experienceBus.emit('scenarioObjectClicked', { objectId: picked });
     }
   };
@@ -281,10 +274,6 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
     if (industrial instanceof IndustrialScene) industrial.setMotionAllowed(allowed);
   }
 
-  setAudioState(enabled: boolean, volume: number): void {
-    this.audioEngine.setState(enabled, volume);
-  }
-
   setHighlightedDirection(directionId: DirectionId | null): void {
     const hub = this.scenes.get('hub');
     if (hub instanceof HubScene) {
@@ -312,7 +301,6 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
   }
 
   async requestScene(sceneId: SceneId | null): Promise<void> {
-    this.audioEngine.setScene(sceneId);
     if (!this.renderer || this.contextLost) return;
 
     this.currentTransitionId += 1;
@@ -431,7 +419,6 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
 
   handleVisibilityChange(hidden: boolean): void {
     this.pageHidden = hidden;
-    this.audioEngine.setVisibilityHidden(hidden);
 
     if (hidden) {
       this.stopLoop();
@@ -563,7 +550,6 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
     this.postPipeline = null;
     this.envRenderTarget?.dispose();
     this.envRenderTarget = null;
-    this.audioEngine.destroy();
 
     this.renderer?.dispose();
     this.renderer = null;
