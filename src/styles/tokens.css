@@ -1,49 +1,49 @@
 :root {
-  /* Редакционная кириллическая типографика + надёжные системные резервы */
-  --font-display: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
-  --font-sans: 'Manrope', system-ui, -apple-system, 'Segoe UI', Arial, sans-serif;
+  /* Фирменная кириллическая типографика: Manrope + Golos Text + JetBrains Mono */
+  --font-display: 'Manrope', system-ui, -apple-system, 'Segoe UI', Arial, sans-serif;
+  --font-sans: 'Golos Text', system-ui, -apple-system, 'Segoe UI', Arial, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
 
-  /* Спокойная архитектурная палитра (графит, сланец, тёплая латунь) */
-  --bg-canvas: #0d121a;
-  --surface-solid: #121822;
-  --surface-elevated: #18202c;
-  --surface-reading: #111720;
-  --surface-translucent: rgba(13, 18, 26, 0.86);
+  /* Глубокая палитра космической обсерватории знаний */
+  --bg-canvas: #070b12;
+  --surface-solid: #0f1622;
+  --surface-elevated: #161f2e;
+  --surface-reading: #0e141f;
+  --surface-translucent: rgba(9, 14, 23, 0.86);
 
-  --text-primary: #f4f6f9;
-  --text-secondary: #c5cedb;
-  --text-muted: #98a6b8;
-  --link-color: #ebc070;
-  --link-hover: #ffe0a3;
-  --border-subtle: rgba(244, 246, 249, 0.12);
-  --border-strong: rgba(244, 246, 249, 0.24);
+  --text-primary: #f2f5fa;
+  --text-secondary: #c3cddb;
+  --text-muted: #93a3b8;
+  --link-color: #f3c46b;
+  --link-hover: #ffe2a8;
+  --border-subtle: rgba(242, 245, 250, 0.12);
+  --border-strong: rgba(242, 245, 250, 0.24);
 
-  /* Семантика и акценты (тёплая архитектурная латунь) */
-  --accent-primary: #d9a95b;
-  --accent-primary-hover: #ecc074;
-  --accent-on-primary: #0f131a;
+  /* Единая цветовая система направлений */
+  --accent-primary: #f0b85c;
+  --accent-primary-hover: #f8ca7a;
+  --accent-on-primary: #0b1018;
 
-  /* Тематические акценты миров */
-  --world-industrial: #d99b38;
-  --world-fire: #de633a;
-  --world-life: #34baa9;
-  --world-resilience: #7286f5;
+  --world-industrial: #f0b23a; /* Охрана труда */
+  --world-fire: #f46838;       /* Пожарная безопасность */
+  --world-electrical: #48b8ff; /* Электробезопасность */
+  --world-life: #32d4be;       /* Первая помощь */
+  --world-resilience: #7c8eff; /* ГО и ЧС */
 
-  /* Статусы (контраст >= 4.5:1) */
   --status-success: #4cc98d;
-  --status-warning: #ebb74e;
+  --status-warning: #f0ba4e;
   --status-danger: #f26d6d;
-  --status-info: #70b5f9;
+  --status-info: #6cb8ff;
 
-  /* Пространство и формы */
-  --space-1: 0.25rem;
-  --space-2: 0.5rem;
-  --space-3: 0.75rem;
-  --space-4: 1rem;
-  --space-6: 1.5rem;
-  --space-8: 2rem;
-  --space-12: 3rem;
+  /* Единая шкала отступов 4 / 8 / 12 / 16 / 24 / 32 / 48 / 64 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --space-16: 64px;
 
   --radius-sm: 8px;
   --radius-md: 14px;
@@ -54,13 +54,13 @@
   --content-max: 1240px;
   --reading-max: 70ch;
 
-  --focus-ring: 0 0 0 2px #0d121a, 0 0 0 4px #f4f6f9;
-  --shadow-elevated: 0 18px 42px rgba(0, 0, 0, 0.42);
+  --focus-ring: 0 0 0 2px #070b12, 0 0 0 4px #f2f5fa;
+  --shadow-elevated: 0 20px 48px rgba(0, 0, 0, 0.48);
 
   /* Animation Design System */
-  --dur-micro: 140ms;
+  --dur-micro: 150ms;
   --dur-control: 240ms;
-  --dur-reveal: 560ms;
+  --dur-reveal: 680ms;
   --dur-menu: 520ms;
   --ease-expressive: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
@@ -68,12 +68,12 @@
 
 [data-world='industrial'] {
   --accent-primary: var(--world-industrial);
-  --accent-primary-hover: #edb04d;
+  --accent-primary-hover: #f7c55c;
 }
 
 [data-focus-mode='true'] {
   --surface-translucent: var(--surface-solid);
-  --bg-canvas: #0f141c;
+  --bg-canvas: #0c111a;
   --dur-reveal: 120ms;
   --dur-menu: 140ms;
 }
