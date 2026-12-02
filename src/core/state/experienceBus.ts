@@ -5,6 +5,8 @@ export type UiSoundKind = 'hover' | 'click' | 'success' | 'warn';
 export interface ExperienceEventMap {
   directionHover: DirectionId | null;
   menuToggle: boolean;
+  worldTransition: { readonly directionId: DirectionId; readonly label: string };
+  examAudioMute: boolean;
   scenarioObjectClicked: { readonly objectId: string };
   scenarioObjectHovered: { readonly objectId: string | null };
   uiSound: UiSoundKind;
