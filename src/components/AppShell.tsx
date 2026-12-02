@@ -1,0 +1,166 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { useAppState } from '@/core/state/AppStateContext';
+
+const MENU_LINKS = [
+  { num: '01', to: '/', label: 'Главная — Центр знаний' },
+  { num: '02', to: '/directions/occupational-safety', label: 'Охрана труда (INDUSTRIAL WORLD)' },
+  { num: '03', to: '/courses/workplace-risks-and-ppe', label: 'Каталог и учебный курс' },
+  { num: '04', to: '/simulators/sim-ot-zone-check', label: 'Практический тренажёр' },
+  { num: '05', to: '/tests/test-ot-risks-ppe', label: 'Тестирование' },
+  { num: '06', to: '/profile', label: 'Личный кабинет и прогресс' },
+  { num: '07', to: '/settings', label: 'Настройки графики и доступности' },
+] as const;
+
+export function AppShell({ children }: { readonly children: ReactNode }) {
+  const { effective, snapshot, storageNotice, updatePreferences, clearStorageNotice } = useAppState();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const location = useLocation();
+
+  // Выставляем тему мира для CSS-токенов
+  useEffect(() => {
+    const isIndustrial =
+      location.pathname.includes('occupational-safety') ||
+      location.pathname.includes('workplace-risks-and-ppe') ||
+      location.pathname.includes('sim-ot') ||
+      location.pathname.includes('test-ot');
+
+    if (isIndustrial) {
+      document.documentElement.dataset.world = 'industrial';
+    } else {
+      delete document.documentElement.dataset.world;
+    }
+  }, [location.pathname]);
+
+  // Закрываем меню при смене маршрута
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    if (menuOpen && !dialog.open) {
+      dialog.showModal();
+    } else if (!menuOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [menuOpen]);
+
+  const handleCloseMenu = () => {
+    setMenuOpen(false);
+    triggerRef.current?.focus();
+  };
+
+  return (
+    <div className="app-shell">
+      <a className="skip-link" href="#main-content">
+        Перейти к основному содержанию
+      </a>
+
+      {/* Изолированный контейнер под 3D-слой (подключим в Шаге 3) */}
+      <div
+        id="experience-stage-root"
+        className="stage-backdrop"
+        aria-hidden="true"
+      />
+
+      <header className="app-header no-print">
+        <div className="container header-inner">
+          <Link to="/" className="brand-link">
+            <span className="brand-dot" aria-hidden="true" />
+            <span>SAFETY UNIVERSE</span>
+          </Link>
+
+          <div className="header-actions">
+            <button
+              type="button"
+              className="btn btn-ghost"
+              aria-pressed={snapshot.preferences.focusMode}
+              onClick={() => void updatePreferences({ focusMode: !snapshot.preferences.focusMode })}
+            >
+              {snapshot.preferences.focusMode ? 'FOCUS: ВКЛ' : 'FOCUS MODE'}
+            </button>
+
+            <Link to="/settings" className="btn btn-ghost">
+              Режим: {effective.qualityTier}
+            </Link>
+
+            <button
+              ref={triggerRef}
+              type="button"
+              className="btn"
+              aria-haspopup="dialog"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen(true)}
+            >
+              Меню
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <dialog
+        ref={dialogRef}
+        className="fullscreen-menu no-print"
+        aria-labelledby="fullscreen-menu-title"
+        onCancel={(event) => {
+          event.preventDefault();
+          handleCloseMenu();
+        }}
+      >
+        <div className="menu-inner">
+          <div className="header-inner">
+            <span id="fullscreen-menu-title" className="brand-link">
+              <span className="brand-dot" aria-hidden="true" />
+              НАВИГАЦИЯ — КОД БЕЗОПАСНОСТИ
+            </span>
+            <button type="button" className="btn" onClick={handleCloseMenu}>
+              Закрыть (Esc)
+            </button>
+          </div>
+
+          <nav aria-label="Основная навигация">
+            <ul className="menu-nav">
+              {MENU_LINKS.map((item) => (
+                <li key={item.to}>
+                  <Link to={item.to} onClick={() => setMenuOpen(false)}>
+                    <span className="menu-index">{item.num}</span>
+                    <span>{item.label}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
+
+          <p className="muted">
+            Знания, которые защищают жизнь. Учебное ядро доступно с клавиатуры и без WebGL.
+          </p>
+        </div>
+      </dialog>
+
+      <main id="main-content" className="app-main" tabIndex={-1}>
+        <div className="container">
+          {storageNotice && (
+            <div className="notice-banner no-print" role="status" aria-live="polite">
+              <span>{storageNotice}</span>
+              <button type="button" className="btn btn-ghost" onClick={clearStorageNotice}>
+                Скрыть
+              </button>
+            </div>
+          )}
+          {children}
+        </div>
+      </main>
+
+      <footer className="app-footer no-print">
+        <div className="container">
+          SAFETY UNIVERSE — КОД БЕЗОПАСНОСТИ · Вертикальный срез v0.1 (локальный ознакомительный режим, персональные данные не собираются).
+        </div>
+      </footer>
+    </div>
+  );
+}
