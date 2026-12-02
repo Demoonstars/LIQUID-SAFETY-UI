@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { CustomCursor } from '@/components/CustomCursor';
 import { useAppState } from '@/core/state/AppStateContext';
 import { experienceBus } from '@/core/state/experienceBus';
 
@@ -56,17 +57,18 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
     triggerRef.current?.focus();
   };
 
+  const isHome = location.pathname === '/';
+
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main-content">
         Перейти к основному содержанию
       </a>
 
-      <div
-        id="experience-stage-root"
-        className="stage-backdrop"
-        aria-hidden="true"
-      />
+      <CustomCursor />
+
+      <div id="experience-stage-root" className="stage-backdrop" aria-hidden="true" />
+      {isHome && <div className="hero-readability-scrim" aria-hidden="true" />}
 
       <header className="app-header no-print">
         <div className="container header-inner">
@@ -181,8 +183,8 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
 
       <footer className="app-footer no-print">
         <div className="container">
-          SAFETY UNIVERSE — КОД БЕЗОПАСНОСТИ · Вертикальный срез v0.2 (GLSL + интерактивный 3D-слой,
-          локальный ознакомительный режим).
+          SAFETY UNIVERSE — КОД БЕЗОПАСНОСТИ · Версия v0.4 (архитектурная галерея, редакционная
+          типографика, локальный ознакомительный режим).
         </div>
       </footer>
     </div>
