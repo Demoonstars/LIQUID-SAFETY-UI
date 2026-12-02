@@ -1,4 +1,4 @@
-const CACHE_NAME = 'safety-universe-shell-v1';
+const CACHE_NAME = 'safety-universe-shell-v2';
 const CORE_ASSETS = ['./', './index.html', './manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
@@ -27,10 +27,12 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
 
+  // Не перехватываем потоковые Range-запросы аудио/видео (MP3 из Suno)
+  if (request.headers.has('range') || request.destination === 'audio') return;
+
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Навигационные запросы: сначала сеть, при офлайне — кэшированный index.html
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
@@ -44,7 +46,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Статические ресурсы: кэш с фоновым обновлением (не форсирует перезагрузку во время тестов)
   event.respondWith(
     caches.match(request).then((cached) => {
       const networkFetch = fetch(request)
