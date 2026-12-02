@@ -1,0 +1,12 @@
+{
+  "name": "SAFETY UNIVERSE — КОД БЕЗОПАСНОСТИ",
+  "short_name": "SAFETY UNIVERSE",
+  "description": "Образовательная платформа нового поколения по охране труда, пожарной безопасности, первой помощи и ГО и ЧС.",
+  "lang": "ru",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f1318",
+  "theme_color": "#0f1318",
+  "orientation": "any"
+}
