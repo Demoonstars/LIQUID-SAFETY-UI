@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none" role="img" aria-label="SAFETY UNIVERSE — КОД БЕЗОПАСНОСТИ">
+  <defs>
+    <linearGradient id="suShieldBorder" x1="18" y1="10" x2="102" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFE6A8" />
+      <stop offset="48%" stop-color="#F0B23A" />
+      <stop offset="100%" stop-color="#48B8FF" />
+    </linearGradient>
+    <linearGradient id="suShieldFill" x1="60" y1="10" x2="60" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#182438" />
+      <stop offset="100%" stop-color="#090E17" />
+    </linearGradient>
+    <radialGradient id="suSolarCore" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFFDF5" />
+      <stop offset="32%" stop-color="#FFD87A" />
+      <stop offset="68%" stop-color="#F0942E" stop-opacity="0.82" />
+      <stop offset="100%" stop-color="#F46838" stop-opacity="0" />
+    </radialGradient>
+    <filter id="suGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="2.8" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+    <style>
+      .orbit-cw { transform-origin: 60px 60px; animation: suSpin 18s linear infinite; }
+      .orbit-ccw { transform-origin: 60px 60px; animation: suSpinRev 12s linear infinite; }
+      .core-pulse { transform-origin: 60px 60px; animation: suPulse 3.2s ease-in-out infinite; }
+      @keyframes suSpin { to { transform: rotate(360deg); } }
+      @keyframes suSpinRev { to { transform: rotate(-360deg); } }
+      @keyframes suPulse { 0%, 100% { transform: scale(0.94); opacity: 0.9; } 50% { transform: scale(1.08); opacity: 1; } }
+      @media (prefers-reduced-motion: reduce) {
+        .orbit-cw, .orbit-ccw, .core-pulse { animation: none; }
+      }
+    </style>
+  </defs>
+
+  
+  <path d="M60 8L104 28V63C104 88 85 104 60 113C35 104 16 88 16 63V28L60 8Z" fill="url(#suShieldFill)" stroke="url(#suShieldBorder)" stroke-width="2.6" />
+  
+  <path d="M60 15L97 32V62C97 83 81 97 60 105C39 97 23 83 23 62V32L60 15Z" stroke="#F2F5FA" stroke-opacity="0.16" stroke-width="1" />
+
+  
+  <g class="orbit-cw">
+    <ellipse cx="60" cy="60" rx="31" ry="15" transform="rotate(-28 60 60)" stroke="#F0B85C" stroke-opacity="0.58" stroke-width="1.3" />
+    <circle cx="88" cy="46" r="2.8" fill="#F0B23A" filter="url(#suGlow)" />
+    <circle cx="32" cy="74" r="2.6" fill="#48B8FF" filter="url(#suGlow)" />
+  </g>
+
+  
+  <g class="orbit-ccw">
+    <ellipse cx="60" cy="60" rx="28" ry="13" transform="rotate(34 60 60)" stroke="#32D4BE" stroke-opacity="0.52" stroke-width="1.2" />
+    <circle cx="82" cy="75" r="2.5" fill="#F46838" filter="url(#suGlow)" />
+    <circle cx="38" cy="45" r="2.5" fill="#32D4BE" filter="url(#suGlow)" />
+    <circle cx="60" cy="31" r="2.3" fill="#7C8EFF" filter="url(#suGlow)" />
+  </g>
+
+  
+  <g class="core-pulse" filter="url(#suGlow)">
+    <circle cx="60" cy="60" r="19" fill="url(#suSolarCore)" />
+    <circle cx="60" cy="60" r="7.5" fill="#FFF8E3" />
+    
+    <path d="M60 44L62.2 57.8L76 60L62.2 62.2L60 76L57.8 62.2L44 60L57.8 57.8L60 44Z" fill="#FFFDF6" fill-opacity="0.92" />
+  </g>
+</svg>
