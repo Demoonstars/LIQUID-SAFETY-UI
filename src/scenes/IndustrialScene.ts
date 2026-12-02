@@ -1,3 +1,4 @@
+import gsap from 'gsap';
 import * as THREE from 'three';
 import type {
   QualityProfile,
@@ -7,6 +8,10 @@ import type {
 } from '@/core/contracts/engine';
 import type { ScenarioRunState } from '@/core/contracts/scenario';
 import type { ResourceRegistry } from '@/engine/ResourceRegistry';
+import {
+  createArchitecturalFloorMaterial,
+  type FloorUniforms,
+} from '@/shaders/safetyShaders';
 
 export class IndustrialScene implements SceneContract {
   readonly id: SceneId = 'industrial';
@@ -17,11 +22,26 @@ export class IndustrialScene implements SceneContract {
 
   private readonly registry: ResourceRegistry;
   private readonly rootGroup = new THREE.Group();
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly pointerVec = new THREE.Vector2();
 
-  private barrierMesh: THREE.Mesh | null = null;
-  private helmetMesh: THREE.Mesh | null = null;
-  private terminalMesh: THREE.Mesh | null = null;
+  private floorMaterial: THREE.ShaderMaterial | null = null;
+  private barrierGroup: THREE.Group | null = null;
+  private barrierMat: THREE.MeshStandardMaterial | null = null;
+  private helmetGroup: THREE.Group | null = null;
+  private helmetMat: THREE.MeshStandardMaterial | null = null;
+  private terminalGroup: THREE.Group | null = null;
+  private terminalMat: THREE.MeshStandardMaterial | null = null;
   private scanBeam: THREE.Mesh | null = null;
+  private interactiveRoots: THREE.Object3D[] = [];
+
+  private hoveredObjectId: string | null = null;
+
+  private readonly cameraState = {
+    baseZ: 8.6,
+    menuPullbackZ: 0,
+    entryOffsetZ: 0,
+  };
 
   private pointerX = 0;
   private pointerY = 0;
@@ -35,8 +55,8 @@ export class IndustrialScene implements SceneContract {
   constructor(registry: ResourceRegistry) {
     this.registry = registry;
     this.threeScene.background = new THREE.Color(0x11151b);
-    this.threeScene.fog = new THREE.FogExp2(0x11151b, 0.036);
-    this.camera.position.set(0, 2.5, 8.6);
+    this.threeScene.fog = new THREE.FogExp2(0x11151b, 0.034);
+    this.camera.position.set(0, 2.5, this.cameraState.baseZ);
     this.camera.lookAt(0, 1.1, 0);
   }
 
@@ -47,15 +67,57 @@ export class IndustrialScene implements SceneContract {
 
   setMotionAllowed(allowed: boolean): void {
     this.motionMultiplier = allowed ? 1 : 0;
+    if (this.floorMaterial) {
+      (this.floorMaterial.uniforms as FloorUniforms).uRippleStrength.value = allowed ? 0.8 : 0.0;
+    }
   }
 
-  /**
-   * Синхронизация визуальных акцентов с состоянием конечного автомата тренажёра.
-   */
+  setMenuOpen(open: boolean): void {
+    gsap.killTweensOf(this.cameraState, 'menuPullbackZ');
+    const targetZ = open ? 2.4 : 0;
+    if (this.motionMultiplier > 0) {
+      gsap.to(this.cameraState, {
+        menuPullbackZ: targetZ,
+        duration: 0.6,
+        ease: 'power3.out',
+      });
+    } else {
+      this.cameraState.menuPullbackZ = targetZ;
+    }
+  }
+
   syncScenarioState(run: ScenarioRunState | null): void {
     this.zoneChecked = Boolean(run?.flags.includes('zone_checked'));
     this.ppeChecked = Boolean(run?.flags.includes('ppe_checked'));
     this.resolved = Boolean(run?.flags.includes('reported') || run?.outcome === 'success');
+  }
+
+  /**
+   * Определяет, на какой интерактивный 3D-объект тренажёра направлен указатель.
+   */
+  pickObject(ndcX: number, ndcY: number): string | null {
+    if (this.state !== 'ACTIVE' || this.interactiveRoots.length === 0) return null;
+
+    this.pointerVec.set(ndcX, ndcY);
+    this.raycaster.setFromCamera(this.pointerVec, this.camera);
+    const hits = this.raycaster.intersectObjects(this.interactiveRoots, true);
+
+    for (const hit of hits) {
+      let current: THREE.Object3D | null = hit.object;
+      while (current) {
+        const objId = current.userData['scenarioObjectId'];
+        if (typeof objId === 'string') {
+          return objId;
+        }
+        current = current.parent;
+      }
+    }
+    return null;
+  }
+
+  updateHoverAt(ndcX: number, ndcY: number): string | null {
+    this.hoveredObjectId = this.pickObject(ndcX, ndcY);
+    return this.hoveredObjectId;
   }
 
   async prepare(signal: AbortSignal, _profile: QualityProfile): Promise<void> {
@@ -70,15 +132,15 @@ export class IndustrialScene implements SceneContract {
 
     const owner = `scene:${this.id}`;
 
-    // Освещение цеха
-    const ambient = new THREE.HemisphereLight(0xc9d6e8, 0x181c22, 0.85);
+    // Индустриальное освещение
+    const ambient = new THREE.HemisphereLight(0xc9d6e8, 0x181c22, 0.9);
     const overheadLight = new THREE.DirectionalLight(0xffe7c2, 1.5);
     overheadLight.position.set(4, 10, 5);
-    const amberAccent = new THREE.PointLight(0xd99b26, 2.8, 14, 1.5);
+    const amberAccent = new THREE.PointLight(0xd99b26, 3.0, 15, 1.5);
     amberAccent.position.set(0, 3.2, -1);
     this.rootGroup.add(ambient, overheadLight, amberAccent);
 
-    // Индустриальный пол
+    // Индустриальный пол с технической GLSL-сеткой
     const floorGeo = this.registry.acquire(
       'ind:floorGeo',
       owner,
@@ -87,24 +149,19 @@ export class IndustrialScene implements SceneContract {
       () => new THREE.PlaneGeometry(24, 24),
       (g) => g.dispose(),
     );
-    const floorMat = this.registry.acquire(
-      'ind:floorMat',
+    this.floorMaterial = this.registry.acquire(
+      'ind:floorShaderMat',
       owner,
       'material',
-      1024,
-      () =>
-        new THREE.MeshStandardMaterial({
-          color: 0x1a2028,
-          roughness: 0.62,
-          metalness: 0.35,
-        }),
+      2048,
+      () => createArchitecturalFloorMaterial(0xd99b26, 0x161c24, 1.5),
       (m) => m.dispose(),
     );
-    const floor = new THREE.Mesh(floorGeo, floorMat);
+    const floor = new THREE.Mesh(floorGeo, this.floorMaterial);
     floor.rotation.x = -Math.PI / 2;
     this.rootGroup.add(floor);
 
-    // Несущие стальные фермы (InstancedMesh)
+    // Стальные фермы цеха (InstancedMesh)
     const beamGeo = this.registry.acquire(
       'ind:beamGeo',
       owner,
@@ -139,16 +196,24 @@ export class IndustrialScene implements SceneContract {
     frames.instanceMatrix.needsUpdate = true;
     this.rootGroup.add(frames);
 
-    // Объект 1: Защитное ограждение участка (сдвинуто до устранения нарушения)
+    // Интерактивный объект 1: Временное ограждение участка (obj-barrier)
     const barrierGeo = this.registry.acquire(
       'ind:barrierGeo',
       owner,
       'geometry',
       2048,
-      () => new THREE.BoxGeometry(2.6, 1.05, 0.14),
+      () => new THREE.BoxGeometry(2.5, 0.95, 0.14),
       (g) => g.dispose(),
     );
-    const barrierMat = this.registry.acquire(
+    const postGeo = this.registry.acquire(
+      'ind:postGeo',
+      owner,
+      'geometry',
+      1024,
+      () => new THREE.CylinderGeometry(0.06, 0.08, 1.15, 12),
+      (g) => g.dispose(),
+    );
+    this.barrierMat = this.registry.acquire(
       'ind:barrierMat',
       owner,
       'material',
@@ -158,17 +223,26 @@ export class IndustrialScene implements SceneContract {
           color: 0xd99b26,
           emissive: 0xd99b26,
           emissiveIntensity: 0.25,
-          roughness: 0.4,
-          metalness: 0.3,
+          roughness: 0.38,
+          metalness: 0.32,
         }),
       (m) => m.dispose(),
     );
-    this.barrierMesh = new THREE.Mesh(barrierGeo, barrierMat);
-    this.barrierMesh.position.set(-2.2, 0.55, -0.5);
-    this.barrierMesh.rotation.y = 0.48; // Изначально сдвинуто
-    this.rootGroup.add(this.barrierMesh);
 
-    // Объект 2: Стенд СИЗ и стилизованная защитная каска
+    this.barrierGroup = new THREE.Group();
+    this.barrierGroup.userData['scenarioObjectId'] = 'obj-barrier';
+    const barrierPanel = new THREE.Mesh(barrierGeo, this.barrierMat);
+    barrierPanel.position.y = 0.62;
+    const leftPost = new THREE.Mesh(postGeo, steelMat);
+    leftPost.position.set(-1.15, 0.58, 0);
+    const rightPost = new THREE.Mesh(postGeo, steelMat);
+    rightPost.position.set(1.15, 0.58, 0);
+    this.barrierGroup.add(barrierPanel, leftPost, rightPost);
+    this.barrierGroup.position.set(-2.3, 0, -0.4);
+    this.barrierGroup.rotation.y = 0.52;
+    this.rootGroup.add(this.barrierGroup);
+
+    // Интерактивный объект 2: Стенд СИЗ и защитная каска с козырьком (obj-helmet)
     const pedestalGeo = this.registry.acquire(
       'ind:pedestalGeo',
       owner,
@@ -177,10 +251,6 @@ export class IndustrialScene implements SceneContract {
       () => new THREE.CylinderGeometry(0.55, 0.65, 1.0, 24),
       (g) => g.dispose(),
     );
-    const pedestal = new THREE.Mesh(pedestalGeo, steelMat);
-    pedestal.position.set(0, 0.5, 0.4);
-    this.rootGroup.add(pedestal);
-
     const helmetGeo = this.registry.acquire(
       'ind:helmetGeo',
       owner,
@@ -189,7 +259,15 @@ export class IndustrialScene implements SceneContract {
       () => new THREE.SphereGeometry(0.36, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.58),
       (g) => g.dispose(),
     );
-    const helmetMat = this.registry.acquire(
+    const brimGeo = this.registry.acquire(
+      'ind:brimGeo',
+      owner,
+      'geometry',
+      2048,
+      () => new THREE.CylinderGeometry(0.41, 0.43, 0.045, 24),
+      (g) => g.dispose(),
+    );
+    this.helmetMat = this.registry.acquire(
       'ind:helmetMat',
       owner,
       'material',
@@ -199,25 +277,44 @@ export class IndustrialScene implements SceneContract {
           color: 0xf0b342,
           emissive: 0xd99b26,
           emissiveIntensity: 0.35,
-          roughness: 0.28,
-          metalness: 0.2,
+          roughness: 0.25,
+          metalness: 0.22,
         }),
       (m) => m.dispose(),
     );
-    this.helmetMesh = new THREE.Mesh(helmetGeo, helmetMat);
-    this.helmetMesh.position.set(0, 1.12, 0.4);
-    this.rootGroup.add(this.helmetMesh);
 
-    // Объект 3: Терминал связи с руководителем работ
+    const pedestal = new THREE.Mesh(pedestalGeo, steelMat);
+    pedestal.position.set(0, 0.5, 0.45);
+    pedestal.userData['scenarioObjectId'] = 'obj-helmet';
+    this.rootGroup.add(pedestal);
+
+    this.helmetGroup = new THREE.Group();
+    this.helmetGroup.userData['scenarioObjectId'] = 'obj-helmet';
+    const helmetDome = new THREE.Mesh(helmetGeo, this.helmetMat);
+    const helmetBrim = new THREE.Mesh(brimGeo, this.helmetMat);
+    helmetBrim.position.y = -0.06;
+    this.helmetGroup.add(helmetDome, helmetBrim);
+    this.helmetGroup.position.set(0, 1.15, 0.45);
+    this.rootGroup.add(this.helmetGroup);
+
+    // Интерактивный объект 3: Терминал связи с руководителем (obj-supervisor)
     const terminalGeo = this.registry.acquire(
       'ind:terminalGeo',
       owner,
       'geometry',
       2048,
-      () => new THREE.BoxGeometry(0.75, 1.55, 0.35),
+      () => new THREE.BoxGeometry(0.78, 1.6, 0.35),
       (g) => g.dispose(),
     );
-    const terminalMat = this.registry.acquire(
+    const screenGeo = this.registry.acquire(
+      'ind:screenGeo',
+      owner,
+      'geometry',
+      512,
+      () => new THREE.PlaneGeometry(0.58, 0.42),
+      (g) => g.dispose(),
+    );
+    this.terminalMat = this.registry.acquire(
       'ind:terminalMat',
       owner,
       'material',
@@ -226,16 +323,38 @@ export class IndustrialScene implements SceneContract {
         new THREE.MeshStandardMaterial({
           color: 0x222c38,
           emissive: 0x45c486,
-          emissiveIntensity: 0.2,
+          emissiveIntensity: 0.25,
           roughness: 0.35,
           metalness: 0.6,
         }),
       (m) => m.dispose(),
     );
-    this.terminalMesh = new THREE.Mesh(terminalGeo, terminalMat);
-    this.terminalMesh.position.set(2.35, 0.78, -0.3);
-    this.terminalMesh.rotation.y = -0.35;
-    this.rootGroup.add(this.terminalMesh);
+    const screenMat = this.registry.acquire(
+      'ind:screenMat',
+      owner,
+      'material',
+      512,
+      () =>
+        new THREE.MeshBasicMaterial({
+          color: 0x45c486,
+          transparent: true,
+          opacity: 0.72,
+        }),
+      (m) => m.dispose(),
+    );
+
+    this.terminalGroup = new THREE.Group();
+    this.terminalGroup.userData['scenarioObjectId'] = 'obj-supervisor';
+    const terminalBody = new THREE.Mesh(terminalGeo, this.terminalMat);
+    terminalBody.position.y = 0.8;
+    const screen = new THREE.Mesh(screenGeo, screenMat);
+    screen.position.set(0, 1.15, 0.185);
+    this.terminalGroup.add(terminalBody, screen);
+    this.terminalGroup.position.set(2.35, 0, -0.3);
+    this.terminalGroup.rotation.y = -0.38;
+    this.rootGroup.add(this.terminalGroup);
+
+    this.interactiveRoots = [this.barrierGroup, pedestal, this.helmetGroup, this.terminalGroup];
 
     // Сканирующий луч контроля рисков
     const scanGeo = this.registry.acquire(
@@ -272,6 +391,17 @@ export class IndustrialScene implements SceneContract {
   activate(): void {
     if (this.state === 'READY' || this.state === 'SUSPENDED') {
       this.state = 'ACTIVE';
+      gsap.killTweensOf(this.cameraState, 'entryOffsetZ');
+      if (this.motionMultiplier > 0) {
+        this.cameraState.entryOffsetZ = 1.8;
+        gsap.to(this.cameraState, {
+          entryOffsetZ: 0,
+          duration: 0.85,
+          ease: 'power3.out',
+        });
+      } else {
+        this.cameraState.entryOffsetZ = 0;
+      }
     }
   }
 
@@ -288,20 +418,22 @@ export class IndustrialScene implements SceneContract {
   }
 
   deactivate(): void {
+    gsap.killTweensOf(this.cameraState);
+    this.hoveredObjectId = null;
     if (this.state === 'ACTIVE' || this.state === 'SUSPENDED') {
       this.state = 'READY';
     }
   }
 
   applyQuality(_profile: QualityProfile): void {
-    // Базовая геометрия уже укладывается в бюджет LITE (< 40 draw calls)
+    // Геометрия уже оптимизирована под LITE (< 40 draw calls)
   }
 
   resize(width: number, height: number, _dpr: number): void {
     const safeHeight = Math.max(1, height);
     this.camera.aspect = width / safeHeight;
     const portraitOffset = this.camera.aspect < 0.85 ? 2.4 : 0;
-    this.camera.position.z = 8.6 + portraitOffset;
+    this.cameraState.baseZ = 8.6 + portraitOffset;
     this.camera.updateProjectionMatrix();
   }
 
@@ -311,43 +443,72 @@ export class IndustrialScene implements SceneContract {
     const dt = deltaTimeSec * this.motionMultiplier;
     this.elapsedSec += dt;
 
+    if (this.floorMaterial) {
+      (this.floorMaterial.uniforms as FloorUniforms).uTime.value = this.elapsedSec;
+    }
+
     if (this.scanBeam) {
       this.scanBeam.position.z = Math.sin(this.elapsedSec * 0.9) * 2.4;
     }
 
-    if (this.helmetMesh) {
-      this.helmetMesh.rotation.y += dt * 0.5;
-      const mat = this.helmetMesh.material as THREE.MeshStandardMaterial;
-      mat.emissive.setHex(this.resolved ? 0x45c486 : this.ppeChecked ? 0xf06565 : 0xd99b26);
+    const lerpRate = Math.min(1, deltaTimeSec * 6);
+
+    if (this.helmetGroup && this.helmetMat) {
+      this.helmetGroup.rotation.y += dt * 0.45;
+      const isHovered = this.hoveredObjectId === 'obj-helmet';
+      const targetScale = isHovered ? 1.12 : 1.0;
+      this.helmetGroup.scale.lerp(new THREE.Vector3(targetScale, targetScale, targetScale), lerpRate);
+      this.helmetMat.emissive.setHex(
+        this.resolved ? 0x45c486 : this.ppeChecked ? 0xf06565 : 0xd99b26,
+      );
+      this.helmetMat.emissiveIntensity = isHovered ? 0.72 : 0.35;
     }
 
-    if (this.barrierMesh) {
-      const targetRot = this.resolved ? 0 : 0.48;
-      this.barrierMesh.rotation.y += (targetRot - this.barrierMesh.rotation.y) * Math.min(1, deltaTimeSec * 4);
-      const mat = this.barrierMesh.material as THREE.MeshStandardMaterial;
-      mat.emissive.setHex(this.resolved ? 0x45c486 : this.zoneChecked ? 0xf06565 : 0xd99b26);
+    if (this.barrierGroup && this.barrierMat) {
+      const targetRot = this.resolved ? 0 : 0.52;
+      this.barrierGroup.rotation.y += (targetRot - this.barrierGroup.rotation.y) * lerpRate;
+      const isHovered = this.hoveredObjectId === 'obj-barrier';
+      const targetScale = isHovered ? 1.05 : 1.0;
+      this.barrierGroup.scale.lerp(new THREE.Vector3(targetScale, targetScale, targetScale), lerpRate);
+      this.barrierMat.emissive.setHex(
+        this.resolved ? 0x45c486 : this.zoneChecked ? 0xf06565 : 0xd99b26,
+      );
+      this.barrierMat.emissiveIntensity = isHovered ? 0.65 : 0.25;
     }
 
-    if (this.terminalMesh) {
-      const mat = this.terminalMesh.material as THREE.MeshStandardMaterial;
-      mat.emissiveIntensity = this.resolved ? 0.65 : 0.22;
+    if (this.terminalGroup && this.terminalMat) {
+      const isHovered = this.hoveredObjectId === 'obj-supervisor';
+      const targetScale = isHovered ? 1.06 : 1.0;
+      this.terminalGroup.scale.lerp(new THREE.Vector3(targetScale, targetScale, targetScale), lerpRate);
+      this.terminalMat.emissiveIntensity = isHovered ? 0.75 : this.resolved ? 0.6 : 0.24;
     }
 
     const targetX = this.pointerX * 0.55 * this.motionMultiplier;
     const targetY = 2.5 + this.pointerY * 0.3 * this.motionMultiplier;
+    const targetZ =
+      this.cameraState.baseZ + this.cameraState.menuPullbackZ + this.cameraState.entryOffsetZ;
+
     this.camera.position.x += (targetX - this.camera.position.x) * Math.min(1, deltaTimeSec * 4);
     this.camera.position.y += (targetY - this.camera.position.y) * Math.min(1, deltaTimeSec * 4);
+    this.camera.position.z += (targetZ - this.camera.position.z) * Math.min(1, deltaTimeSec * 5);
     this.camera.lookAt(0, 1.1, 0);
   }
 
   dispose(): void {
     if (this.state === 'DISPOSED') return;
+    gsap.killTweensOf(this.cameraState);
     this.threeScene.remove(this.rootGroup);
     this.registry.releaseOwner(`scene:${this.id}`);
-    this.barrierMesh = null;
-    this.helmetMesh = null;
-    this.terminalMesh = null;
+    this.floorMaterial = null;
+    this.barrierGroup = null;
+    this.barrierMat = null;
+    this.helmetGroup = null;
+    this.helmetMat = null;
+    this.terminalGroup = null;
+    this.terminalMat = null;
     this.scanBeam = null;
+    this.interactiveRoots = [];
+    this.hoveredObjectId = null;
     this.state = 'DISPOSED';
   }
 }
