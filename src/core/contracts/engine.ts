@@ -1,6 +1,6 @@
 import type { QualityTier } from './preferences';
 
-export type SceneId = 'hub' | 'industrial' | 'fire' | 'life' | 'resilience';
+export type SceneId = 'hub' | 'industrial' | 'fire' | 'electrical' | 'life' | 'resilience';
 
 export type SceneLifecycleState =
   | 'UNLOADED'
@@ -13,9 +13,6 @@ export type SceneLifecycleState =
 
 export type TransitionStrategy = 'BLEND' | 'FADE_SWAP' | 'INSTANT';
 
-/**
- * Приоритет конфликтующих событий (меньше число = выше приоритет).
- */
 export enum EngineEventPriority {
   CONTEXT_LOST_OR_FATAL = 1,
   USER_STOP_MOTION = 2,
@@ -36,7 +33,7 @@ export interface QualityEffectsMatrix {
   readonly ssr: 'selective' | 'none';
   readonly fluidDistortion: 'full' | 'limited' | 'none';
   readonly rayMarching: 'selective' | 'none';
-  readonly particleDensity: number; // 0..1
+  readonly particleDensity: number;
 }
 
 export interface QualityProfile {
@@ -67,7 +64,6 @@ export interface SceneContract {
   suspend(): void;
   resume(): void;
   deactivate(): void;
-  /** Должен быть идемпотентным: повторный вызов безопасен. */
   dispose(): void;
 }
 
@@ -95,7 +91,7 @@ export interface ResourceRegistryContract {
 
 export interface NavigationRequest {
   readonly transitionId: number;
-  readonly targetSceneId: SceneId | null; // null = сцена приглушена/не требуется (урок, тест)
+  readonly targetSceneId: SceneId | null;
   readonly priority: EngineEventPriority;
 }
 
