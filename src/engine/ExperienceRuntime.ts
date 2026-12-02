@@ -49,6 +49,12 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
 
   private initRenderer(): void {
     try {
+      const probe = document.createElement('canvas');
+      const gl = probe.getContext('webgl2');
+      if (!gl) {
+        throw new Error('WEBGL2_UNSUPPORTED');
+      }
+
       const renderer = new THREE.WebGLRenderer({
         antialias: this.qualityManager.getActiveProfile().maxDpr > 1,
         alpha: false,
@@ -182,7 +188,6 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
     const abortController = new AbortController();
     this.activeAbortController = abortController;
 
-    // Если целевая сцена не требуется (урок, тест, настройки) — останавливаем активную сцену и цикл кадров
     if (sceneId === null) {
       if (this.activeSceneId) {
         this.scenes.get(this.activeSceneId)?.deactivate();
@@ -204,7 +209,6 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
     try {
       const profile = this.qualityManager.getActiveProfile();
 
-      // В BALANCED / LITE сначала выгружаем старую сцену, чтобы не держать обе в VRAM
       if (
         profile.transitionStrategy === 'FADE_SWAP' &&
         this.activeSceneId &&
@@ -219,7 +223,6 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
         await targetScene.prepare(abortController.signal, profile);
       }
 
-      // Политика latest intent wins: отбрасываем устаревшую операцию
       if (abortController.signal.aborted || transitionId !== this.currentTransitionId) {
         return;
       }
