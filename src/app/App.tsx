@@ -27,6 +27,12 @@ export function App() {
   return (
     <AppStateProvider>
       <HashRouter>
+        // Внутри <HashRouter> в src/app/App.tsx:
+<ExperienceStageBridge />
+<PreloaderOverlay />
+<AppShell>
+  {/* ...существующие Routes без изменений... */}
+</AppShell>
         <AppShell>
           <Routes>
             <Route path="/" element={<HomePage />} />
