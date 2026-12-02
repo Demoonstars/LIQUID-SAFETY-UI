@@ -1,15 +1,15 @@
 import { HashRouter, Link, Route, Routes } from 'react-router-dom';
 import { AppShell } from '@/components/AppShell';
+import { ExperienceStageBridge } from '@/components/ExperienceStageBridge';
+import { PreloaderOverlay } from '@/components/PreloaderOverlay';
 import { AppStateProvider } from '@/core/state/AppStateContext';
 import { AssessmentPage } from '@/pages/AssessmentPage';
 import { CoursePage } from '@/pages/CoursePage';
 import { DirectionPage } from '@/pages/DirectionPage';
 import { HomePage } from '@/pages/HomePage';
 import { LessonPage } from '@/pages/LessonPage';
-import { ProfileProfile, SettingsPage } from '@/pages/SettingsAndProfilePages';
+import { ProfilePage, SettingsPage } from '@/pages/SettingsAndProfilePages';
 import { SimulatorPage } from '@/pages/SimulatorPage';
-import { ExperienceStageBridge } from '@/components/ExperienceStageBridge';
-import { PreloaderOverlay } from '@/components/PreloaderOverlay';
 
 function NotFoundPage() {
   return (
@@ -18,9 +18,11 @@ function NotFoundPage() {
       <p className="muted">
         Возможно, ссылка устарела или раздел ещё не опубликован.
       </p>
-      <Link to="/" className="btn btn-primary">
-        Вернуться в Центр знаний
-      </Link>
+      <div>
+        <Link to="/" className="btn btn-primary">
+          Вернуться в Центр знаний
+        </Link>
+      </div>
     </section>
   );
 }
