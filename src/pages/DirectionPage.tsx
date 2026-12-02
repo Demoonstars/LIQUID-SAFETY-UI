@@ -4,12 +4,12 @@ import { experienceBus } from '@/core/state/experienceBus';
 import { getCoursesByDirection, getDirectionBySlug } from '@/courses/catalog';
 
 const LEARNING_ROUTE_STEPS = [
-  { num: '01', title: 'Знакомство с направлением', desc: 'Цели, сфера применения и паспорт нормативных источников.' },
-  { num: '02', title: 'Теоретическая подготовка', desc: 'Структурированный урок с примерами и разбором типичных ошибок.' },
-  { num: '03', title: 'Практический тренажёр', desc: 'Интерактивный осмотр участка и принятие безопасного решения.' },
-  { num: '04', title: 'Тренировочное тестирование', desc: 'Закрепление знаний с мгновенными пояснениями.' },
-  { num: '05', title: 'Итоговая самопроверка', desc: 'Самостоятельное прохождение без подсказок с учётом критических вопросов.' },
-  { num: '06', title: 'Личный результат', desc: 'Разбор ошибок, рекомендации по повторению и сохранение прогресса.' },
+  { num: '01', title: 'Введение в программу', desc: 'Цели обучения, область применения и паспорт нормативных источников.' },
+  { num: '02', title: 'Теоретическая подготовка', desc: 'Структурированный урок с разбором алгоритмов и типичных ошибок.' },
+  { num: '03', title: 'Практический тренажёр', desc: 'Интерактивный осмотр рабочего участка и принятие безопасных решений.' },
+  { num: '04', title: 'Тренировочное тестирование', desc: 'Закрепление требований с мгновенными пояснениями.' },
+  { num: '05', title: 'Итоговая самопроверка', desc: 'Самостоятельная проверка знаний с учётом критических вопросов.' },
+  { num: '06', title: 'Анализ результатов', desc: 'Рекомендации по повторению тем и сохранение истории прохождения.' },
 ] as const;
 
 export function DirectionPage() {
@@ -22,7 +22,7 @@ export function DirectionPage() {
       <section className="reading-surface stack-md">
         <h1>Направление не найдено или находится в разработке</h1>
         <p className="muted">
-          Эталонным направлением первого среза является «Охрана труда» (INDUSTRIAL WORLD).
+          Эталонным направлением первого релиза является «Охрана труда».
         </p>
         <div>
           <Link to="/directions/occupational-safety" className="btn btn-primary">
@@ -41,10 +41,10 @@ export function DirectionPage() {
       {effective.webglEnabled && (
         <div
           className="stage-viewport-window no-print"
-          aria-label={`Пространство ${direction.worldTitle}`}
+          aria-label={`Интерактивная сцена направления ${direction.title}`}
         >
           <span className="stage-viewport-badge">
-            {direction.worldTitle} · Индустриальный комплекс охраны труда
+            {direction.worldTitle} · Производственный участок
           </span>
         </div>
       )}
@@ -72,14 +72,14 @@ export function DirectionPage() {
             Открыть тренажёр
           </Link>
           <Link to="/tests/test-ot-risks-ppe" className="btn btn-ghost">
-            Быстрая диагностика (тест)
+            Быстрая диагностика знаний
           </Link>
         </div>
       </section>
 
       <section className="reading-surface stack-md" aria-labelledby="route-heading">
         <h2 id="route-heading" style={{ margin: 0 }}>
-          Ваш путь обучения
+          Маршрут подготовки
         </h2>
         <ol className="route-grid">
           {LEARNING_ROUTE_STEPS.map((step) => (
@@ -97,9 +97,9 @@ export function DirectionPage() {
       <section aria-labelledby="dir-courses-heading" className="stack-md">
         <div className="section-bar">
           <h2 id="dir-courses-heading" style={{ margin: 0 }}>
-            Учебные курсы направления
+            Учебные программы направления
           </h2>
-          <span className="section-status-pill">Доступно курсов: {courses.length}</span>
+          <span className="section-status-pill">Доступно программ: {courses.length}</span>
         </div>
         <div className="grid-cards">
           {courses.map((course) => (
@@ -109,7 +109,7 @@ export function DirectionPage() {
               style={{ ['--world-accent' as string]: direction.accentToken }}
             >
               <span className="badge badge-warn">
-                Ознакомительный демо-курс · v{course.courseVersion}
+                Ознакомительный модуль · v{course.courseVersion}
               </span>
               <h3 style={{ margin: 0 }}>{course.title}</h3>
               <p className="muted" style={{ margin: 0 }}>
