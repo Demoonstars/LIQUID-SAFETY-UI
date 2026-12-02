@@ -1,5 +1,7 @@
+import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useAppState } from '@/core/state/AppStateContext';
+import { experienceBus } from '@/core/state/experienceBus';
 import { ALL_DIRECTIONS } from '@/courses/catalog';
 
 const OT_DEMO_COURSE_SLUG = 'workplace-risks-and-ppe';
@@ -10,6 +12,12 @@ export function HomePage() {
     Object.keys(snapshot.lessons).length > 0 ||
     snapshot.attempts.length > 0 ||
     Object.keys(snapshot.scenarios).length > 0;
+
+  useEffect(() => {
+    return () => {
+      experienceBus.emit('directionHover', null);
+    };
+  }, []);
 
   return (
     <div className="stack-lg">
@@ -23,7 +31,11 @@ export function HomePage() {
           безопасности человека.
         </p>
         <div className="btn-row">
-          <Link to={`/courses/${OT_DEMO_COURSE_SLUG}`} className="btn btn-primary">
+          <Link
+            to={`/courses/${OT_DEMO_COURSE_SLUG}`}
+            className="btn btn-primary"
+            onClick={() => experienceBus.emit('uiSound', 'click')}
+          >
             Начать обучение
           </Link>
           <a href="#directions-grid" className="btn">
@@ -52,8 +64,15 @@ export function HomePage() {
           {ALL_DIRECTIONS.map((dir) => (
             <article
               key={dir.id}
-              className="panel panel-accent"
+              className="panel panel-accent panel-interactive"
               style={{ ['--world-accent' as string]: dir.accentToken }}
+              onMouseEnter={() => {
+                experienceBus.emit('directionHover', dir.id);
+                experienceBus.emit('uiSound', 'hover');
+              }}
+              onMouseLeave={() => experienceBus.emit('directionHover', null)}
+              onFocus={() => experienceBus.emit('directionHover', dir.id)}
+              onBlur={() => experienceBus.emit('directionHover', null)}
             >
               <span className={dir.isEnabled ? 'badge badge-ok' : 'badge'}>
                 {dir.isEnabled ? dir.worldTitle : `${dir.worldTitle} · Скоро`}
@@ -64,7 +83,11 @@ export function HomePage() {
               </p>
               <div style={{ marginTop: 'auto', paddingTop: '0.5rem' }}>
                 {dir.isEnabled ? (
-                  <Link to={`/directions/${dir.slug}`} className="btn btn-primary">
+                  <Link
+                    to={`/directions/${dir.slug}`}
+                    className="btn btn-primary"
+                    onClick={() => experienceBus.emit('uiSound', 'click')}
+                  >
                     Открыть направление
                   </Link>
                 ) : (
