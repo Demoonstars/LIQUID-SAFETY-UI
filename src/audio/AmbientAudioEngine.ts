@@ -1,5 +1,6 @@
 import type { SceneId } from '@/core/contracts/engine';
 import type { UiSoundKind } from '@/core/state/experienceBus';
+import { SCENE_AUDIO_TRACKS } from './audioCatalog';
 
 interface SceneAudioPreset {
   readonly baseFreq: number;
@@ -22,9 +23,14 @@ export class AmbientAudioEngine {
   private oscPrimary: OscillatorNode | null = null;
   private oscHarmonic: OscillatorNode | null = null;
 
+  private readonly mp3Players = new Map<SceneId, HTMLAudioElement>();
+  private readonly failedTracks = new Set<SceneId>();
+  private mp3FadeRafId: number | null = null;
+
   private enabled = false;
-  private volume = 0.35;
+  private volume = 0.4;
   private activeScene: SceneId = 'hub';
+  private dimmedForReading = false;
   private pageHidden = false;
   private gestureBound = false;
 
@@ -37,7 +43,7 @@ export class AmbientAudioEngine {
     return win.AudioContext ?? win.webkitAudioContext ?? null;
   }
 
-  private ensureInitialized(): boolean {
+  private ensureSynthInitialized(): boolean {
     if (this.ctx) return true;
     const Ctor = this.getAudioContextCtor();
     if (!Ctor) return false;
@@ -85,10 +91,48 @@ export class AmbientAudioEngine {
     }
   }
 
+  private hasActiveMp3Track(sceneId: SceneId): boolean {
+    return Boolean(SCENE_AUDIO_TRACKS[sceneId]) && !this.failedTracks.has(sceneId);
+  }
+
+  private ensureMp3Player(sceneId: SceneId): HTMLAudioElement | null {
+    const src = SCENE_AUDIO_TRACKS[sceneId];
+    if (!src || this.failedTracks.has(sceneId) || typeof Audio === 'undefined') {
+      return null;
+    }
+
+    const existing = this.mp3Players.get(sceneId);
+    if (existing) return existing;
+
+    const audio = new Audio();
+    audio.src = src;
+    audio.loop = true;
+    audio.preload = 'auto';
+    audio.volume = 0;
+    audio.addEventListener('error', () => {
+      this.failedTracks.add(sceneId);
+      audio.pause();
+      this.mp3Players.delete(sceneId);
+      this.syncPlaybackLevels();
+    });
+
+    this.mp3Players.set(sceneId, audio);
+    this.bindGestureUnlock();
+    return audio;
+  }
+
   private readonly onUserGesture = (): void => {
-    if (!this.ctx || !this.enabled || this.pageHidden) return;
-    if (this.ctx.state === 'suspended') {
+    if (!this.enabled || this.pageHidden) return;
+
+    if (this.ctx && this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {});
+    }
+
+    if (this.hasActiveMp3Track(this.activeScene)) {
+      const player = this.ensureMp3Player(this.activeScene);
+      if (player && player.paused) {
+        void player.play().catch(() => {});
+      }
     }
   };
 
@@ -103,62 +147,141 @@ export class AmbientAudioEngine {
     this.enabled = enabled;
     this.volume = Math.max(0, Math.min(1, volume));
 
-    if (!enabled) {
-      this.rampMasterGain(0, 0.35);
-      return;
+    if (enabled) {
+      this.ensureSynthInitialized();
+      if (this.hasActiveMp3Track(this.activeScene)) {
+        const player = this.ensureMp3Player(this.activeScene);
+        if (player && !this.pageHidden && player.paused) {
+          void player.play().catch(() => {});
+        }
+      }
+      if (this.ctx && !this.pageHidden && this.ctx.state === 'suspended') {
+        void this.ctx.resume().catch(() => {});
+      }
     }
 
-    if (!this.ensureInitialized() || !this.ctx) return;
-
-    if (!this.pageHidden && this.ctx.state === 'suspended') {
-      void this.ctx.resume().catch(() => {});
-    }
-
-    this.rampMasterGain(this.pageHidden ? 0 : this.volume * 0.08, 0.5);
+    this.syncPlaybackLevels();
   }
 
   setScene(sceneId: SceneId | null): void {
+    this.dimmedForReading = sceneId === null;
     const resolved = sceneId ?? 'hub';
     this.activeScene = resolved;
 
-    if (!this.ctx || !this.oscPrimary || !this.oscHarmonic || !this.filterNode) return;
+    if (this.enabled && !this.pageHidden && this.hasActiveMp3Track(resolved)) {
+      const player = this.ensureMp3Player(resolved);
+      if (player && player.paused) {
+        void player.play().catch(() => {});
+      }
+    }
 
-    const preset = SCENE_PRESETS[resolved];
-    const now = this.ctx.currentTime;
-    const rampSec = 0.8;
+    if (this.ctx && this.oscPrimary && this.oscHarmonic && this.filterNode) {
+      const preset = SCENE_PRESETS[resolved];
+      const now = this.ctx.currentTime;
+      const rampSec = 0.85;
 
-    this.oscPrimary.frequency.cancelScheduledValues(now);
-    this.oscPrimary.frequency.linearRampToValueAtTime(preset.baseFreq, now + rampSec);
+      this.oscPrimary.frequency.cancelScheduledValues(now);
+      this.oscPrimary.frequency.linearRampToValueAtTime(preset.baseFreq, now + rampSec);
 
-    this.oscHarmonic.frequency.cancelScheduledValues(now);
-    this.oscHarmonic.frequency.linearRampToValueAtTime(preset.harmonicFreq, now + rampSec);
+      this.oscHarmonic.frequency.cancelScheduledValues(now);
+      this.oscHarmonic.frequency.linearRampToValueAtTime(preset.harmonicFreq, now + rampSec);
 
-    this.filterNode.frequency.cancelScheduledValues(now);
-    this.filterNode.frequency.linearRampToValueAtTime(
-      sceneId === null ? preset.filterCutoff * 0.6 : preset.filterCutoff,
-      now + rampSec,
-    );
+      this.filterNode.frequency.cancelScheduledValues(now);
+      this.filterNode.frequency.linearRampToValueAtTime(
+        this.dimmedForReading ? preset.filterCutoff * 0.58 : preset.filterCutoff,
+        now + rampSec,
+      );
+    }
+
+    this.syncPlaybackLevels();
   }
 
   setVisibilityHidden(hidden: boolean): void {
     this.pageHidden = hidden;
-    if (!this.ctx) return;
 
     if (hidden) {
-      this.rampMasterGain(0, 0.2);
-      if (this.ctx.state === 'running') {
+      this.rampSynthGain(0, 0.2);
+      if (this.ctx && this.ctx.state === 'running') {
         void this.ctx.suspend().catch(() => {});
       }
-    } else if (this.enabled) {
-      if (this.ctx.state === 'suspended') {
+      for (const player of this.mp3Players.values()) {
+        player.pause();
+      }
+      this.stopMp3FadeLoop();
+      return;
+    }
+
+    if (this.enabled) {
+      if (this.ctx && this.ctx.state === 'suspended') {
         void this.ctx.resume().catch(() => {});
       }
-      this.rampMasterGain(this.volume * 0.08, 0.45);
+      if (this.hasActiveMp3Track(this.activeScene)) {
+        const player = this.ensureMp3Player(this.activeScene);
+        if (player && player.paused) {
+          void player.play().catch(() => {});
+        }
+      }
+      this.syncPlaybackLevels();
+    }
+  }
+
+  private syncPlaybackLevels(): void {
+    const canPlay = this.enabled && !this.pageHidden;
+    const mp3Active = canPlay && this.hasActiveMp3Track(this.activeScene);
+    const readingScale = this.dimmedForReading ? 0.42 : 1;
+
+    // Если активен MP3 из Suno — мягко убираем процедурный дрон, иначе играем его
+    const synthTarget = canPlay && !mp3Active ? this.volume * 0.08 * readingScale : 0;
+    this.rampSynthGain(synthTarget, 0.55);
+
+    this.startMp3CrossfadeLoop(canPlay, readingScale);
+  }
+
+  private startMp3CrossfadeLoop(canPlay: boolean, readingScale: number): void {
+    if (this.mp3Players.size === 0) return;
+    this.stopMp3FadeLoop();
+
+    const step = () => {
+      let needsAnotherFrame = false;
+
+      for (const [sceneId, player] of this.mp3Players.entries()) {
+        const shouldPlayThis = canPlay && sceneId === this.activeScene && !this.failedTracks.has(sceneId);
+        const targetVolume = shouldPlayThis
+          ? Math.min(1, this.volume * 0.62 * readingScale)
+          : 0;
+
+        const diff = targetVolume - player.volume;
+        if (Math.abs(diff) > 0.008) {
+          player.volume = Math.max(0, Math.min(1, player.volume + diff * 0.08));
+          needsAnotherFrame = true;
+        } else {
+          player.volume = targetVolume;
+          if (targetVolume === 0 && !player.paused) {
+            player.pause();
+          }
+        }
+      }
+
+      if (needsAnotherFrame) {
+        this.mp3FadeRafId = requestAnimationFrame(step);
+      } else {
+        this.mp3FadeRafId = null;
+      }
+    };
+
+    this.mp3FadeRafId = requestAnimationFrame(step);
+  }
+
+  private stopMp3FadeLoop(): void {
+    if (this.mp3FadeRafId !== null) {
+      cancelAnimationFrame(this.mp3FadeRafId);
+      this.mp3FadeRafId = null;
     }
   }
 
   playUiTone(kind: UiSoundKind): void {
-    if (!this.enabled || this.pageHidden || !this.ctx || this.ctx.state !== 'running') return;
+    if (!this.enabled || this.pageHidden) return;
+    if (!this.ensureSynthInitialized() || !this.ctx || this.ctx.state !== 'running') return;
 
     try {
       const now = this.ctx.currentTime;
@@ -166,12 +289,12 @@ export class AmbientAudioEngine {
       const gain = this.ctx.createGain();
 
       const freqMap: Record<UiSoundKind, number> = {
-        hover: 520,
-        click: 420,
+        hover: 540,
+        click: 430,
         success: 660,
         warn: 260,
       };
-      const duration = kind === 'hover' ? 0.045 : 0.095;
+      const duration = kind === 'hover' ? 0.042 : 0.095;
 
       osc.type = 'sine';
       osc.frequency.setValueAtTime(freqMap[kind], now);
@@ -179,7 +302,7 @@ export class AmbientAudioEngine {
         osc.frequency.exponentialRampToValueAtTime(880, now + duration);
       }
 
-      const peak = this.volume * (kind === 'hover' ? 0.03 : 0.06);
+      const peak = this.volume * (kind === 'hover' ? 0.028 : 0.055);
       gain.gain.setValueAtTime(0.0001, now);
       gain.gain.linearRampToValueAtTime(peak, now + 0.012);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
@@ -190,11 +313,11 @@ export class AmbientAudioEngine {
       osc.start(now);
       osc.stop(now + duration + 0.01);
     } catch {
-      // Звуковой отклик чисто декоративный и не должен ломать интерфейс
+      // Звуковой отклик необязателен
     }
   }
 
-  private rampMasterGain(target: number, durationSec: number): void {
+  private rampSynthGain(target: number, durationSec: number): void {
     if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
     this.masterGain.gain.cancelScheduledValues(now);
@@ -203,6 +326,14 @@ export class AmbientAudioEngine {
   }
 
   destroy(): void {
+    this.stopMp3FadeLoop();
+
+    for (const player of this.mp3Players.values()) {
+      player.pause();
+      player.src = '';
+    }
+    this.mp3Players.clear();
+
     if (this.gestureBound && typeof window !== 'undefined') {
       window.removeEventListener('pointerdown', this.onUserGesture);
       window.removeEventListener('keydown', this.onUserGesture);
@@ -216,7 +347,7 @@ export class AmbientAudioEngine {
         void this.ctx.close().catch(() => {});
       }
     } catch {
-      // Безопасное завершение
+      // Идемпотентное освобождение
     }
 
     this.oscPrimary = null;
