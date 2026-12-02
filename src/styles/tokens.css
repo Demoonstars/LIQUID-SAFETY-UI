@@ -1,0 +1,113 @@
+:root {
+  /* Типографика (кириллица + системный стек, готовый к self-hosted WOFF2) */
+  --font-display: 'Segoe UI Variable Display', 'SF Pro Display', 'Inter', system-ui, -apple-system, 'Segoe UI', Arial, sans-serif;
+  --font-sans: 'Segoe UI Variable Text', 'SF Pro Text', 'Inter', system-ui, -apple-system, 'Segoe UI', Arial, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
+
+  /* Базовая архитектурная палитра Главного зала */
+  --bg-canvas: #0f1318;
+  --surface-solid: #151b22;
+  --surface-elevated: #1c242e;
+  --surface-reading: #141920;
+  --surface-translucent: rgba(21, 27, 34, 0.88);
+
+  --text-primary: #f3f6fa;
+  --text-secondary: #bcc6d3;
+  --text-muted: #93a1b2;
+  --border-subtle: rgba(243, 246, 250, 0.14);
+  --border-strong: rgba(243, 246, 250, 0.28);
+
+  /* Семантика и акценты (по умолчанию — Главный зал) */
+  --accent-primary: #d9a036;
+  --accent-primary-hover: #ebb44c;
+  --accent-on-primary: #111418;
+
+  /* Тематические акценты миров */
+  --world-industrial: #d99b26; /* Охрана труда: янтарный / стальной */
+  --world-fire: #e05a2b;       /* Пожарная безопасность: медь / оранжевый */
+  --world-life: #2eb8a6;       /* Первая помощь: бирюзовый */
+  --world-resilience: #6a7cff; /* ГО и ЧС: сине-фиолетовый */
+
+  /* Статусы (контраст >= 4.5:1 на --surface-solid) */
+  --status-success: #45c486;
+  --status-warning: #e8b03c;
+  --status-danger: #f06565;
+  --status-info: #62aef5;
+
+  /* Пространство и формы */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-12: 3rem;
+
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 22px;
+  --radius-pill: 999px;
+
+  --target-min: 44px;
+  --content-max: 1200px;
+  --reading-max: 72ch;
+
+  /* Фокус и тени */
+  --focus-ring: 0 0 0 3px #ffffff, 0 0 0 6px #111418;
+  --shadow-elevated: 0 12px 32px rgba(0, 0, 0, 0.35);
+
+  /* Движение (Animation Design System) */
+  --dur-micro: 140ms;
+  --dur-control: 220ms;
+  --dur-reveal: 420ms;
+  --dur-menu: 520ms;
+  --ease-expressive: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Переопределение темы для Охраны труда — INDUSTRIAL WORLD */
+[data-world='industrial'] {
+  --accent-primary: var(--world-industrial);
+  --accent-primary-hover: #f0b342;
+}
+
+/* FOCUS MODE: плотные поверхности, без декоративной прозрачности */
+[data-focus-mode='true'] {
+  --surface-translucent: var(--surface-solid);
+  --bg-canvas: #101419;
+  --dur-reveal: 120ms;
+  --dur-menu: 140ms;
+}
+
+/* Повышенный контраст (WCAG AAA ориентир) */
+[data-high-contrast='true'] {
+  --bg-canvas: #000000;
+  --surface-solid: #0a0c10;
+  --surface-elevated: #141820;
+  --surface-reading: #000000;
+  --surface-translucent: #0a0c10;
+  --text-primary: #ffffff;
+  --text-secondary: #e8eef5;
+  --text-muted: #cfd8e3;
+  --border-subtle: rgba(255, 255, 255, 0.45);
+  --border-strong: #ffffff;
+  --accent-primary: #ffd059;
+  --accent-on-primary: #000000;
+}
+
+/* Полное отключение движения */
+[data-motion='none'] {
+  --dur-micro: 0ms;
+  --dur-control: 0ms;
+  --dur-reveal: 0ms;
+  --dur-menu: 0ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion='full']) {
+    --dur-micro: 0ms;
+    --dur-control: 0ms;
+    --dur-reveal: 0ms;
+    --dur-menu: 0ms;
+  }
+}
