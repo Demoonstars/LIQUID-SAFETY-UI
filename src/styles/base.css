@@ -9,9 +9,12 @@ html {
   background: var(--bg-canvas);
   color: var(--text-primary);
   font-family: var(--font-sans);
-  line-height: 1.6;
+  line-height: 1.62;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   -webkit-text-size-adjust: 100%;
   overflow-x: clip;
+  color-scheme: dark;
 }
 
 body {
@@ -25,7 +28,66 @@ body {
   padding-bottom: env(safe-area-inset-bottom);
 }
 
-/* Ссылка быстрого перехода к основному контенту */
+/* Контрастные текстовые ссылки по умолчанию (больше никакого тёмно-фиолетового!) */
+a:not(.btn):not(.brand-link):not(.skip-link) {
+  color: var(--link-color);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  text-decoration-color: rgba(235, 192, 112, 0.45);
+  transition: color var(--dur-control) var(--ease-standard);
+}
+
+a:not(.btn):not(.brand-link):not(.skip-link):hover {
+  color: var(--link-hover);
+  text-decoration-color: var(--link-hover);
+}
+
+h1,
+h2 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+h1 {
+  font-size: clamp(1.9rem, 3.6vw, 2.85rem);
+  line-height: 1.12;
+}
+
+h2 {
+  font-size: clamp(1.45rem, 2.6vw, 2.05rem);
+  line-height: 1.18;
+}
+
+/* Единая тёмная стилизация выпадающих списков и ползунков */
+select {
+  width: 100%;
+  padding: 0.7rem 1rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 0.96rem;
+  cursor: pointer;
+}
+
+select option {
+  background: var(--surface-solid);
+  color: var(--text-primary);
+}
+
+input[type='range'] {
+  accent-color: var(--accent-primary);
+  width: 100%;
+  max-width: 360px;
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--accent-primary);
+}
+
 .skip-link {
   position: absolute;
   left: var(--space-4);
@@ -43,13 +105,11 @@ body {
   top: var(--space-4);
 }
 
-/* Гарантированный видимый фокус */
 :focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }
 
-/* Интерактивные цели минимум 44x44 CSS px */
 button,
 [role='button'],
 a.btn,
@@ -78,24 +138,30 @@ a.btn {
   border: 0;
 }
 
-/* Читабельные учебные поверхности: всегда стабильный контраст */
+/* Стабильная плотная поверхность для учебных материалов и форм */
 .reading-surface {
-  background: var(--surface-reading);
+  background: rgba(17, 23, 32, 0.94);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  padding: clamp(1rem, 2.5vw, 2rem);
+  padding: clamp(1.1rem, 2.8vw, 2.1rem);
+  backdrop-filter: blur(12px);
+}
+
+[data-focus-mode='true'] .reading-surface {
+  background: var(--surface-reading);
+  backdrop-filter: none;
 }
 
 .reading-prose {
   max-width: var(--reading-max);
-  line-height: 1.65;
+  line-height: 1.7;
 }
 
-/* Поддержка системного режима повышенной контрастности */
 @media (forced-colors: active) {
   .reading-surface,
   button,
-  a.btn {
+  a.btn,
+  select {
     border: 1px solid CanvasText;
   }
   :focus-visible {
@@ -104,7 +170,6 @@ a.btn {
   }
 }
 
-/* Полноценная печатная версия уроков */
 @media print {
   body {
     background: #ffffff !important;
