@@ -1,6 +1,8 @@
 import { Link } from 'react-router-dom';
 import { useAppState } from '@/core/state/AppStateContext';
-import { ALL_DIRECTIONS, OT_DEMO_COURSE_SLUG } from '@/courses/catalogHelpers';
+import { ALL_DIRECTIONS } from '@/courses/catalog';
+
+const OT_DEMO_COURSE_SLUG = 'workplace-risks-and-ppe';
 
 export function HomePage() {
   const { snapshot, effective } = useAppState();
@@ -41,7 +43,8 @@ export function HomePage() {
             Направления обучения
           </h2>
           <span className="muted">
-            Графика: {effective.qualityTier} · {effective.focusMode ? 'FOCUS MODE активен' : 'Стандартный режим'}
+            Графика: {effective.qualityTier} ·{' '}
+            {effective.focusMode ? 'FOCUS MODE активен' : 'Стандартный режим'}
           </span>
         </div>
 
