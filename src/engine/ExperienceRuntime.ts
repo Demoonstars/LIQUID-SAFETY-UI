@@ -25,6 +25,18 @@ export interface RuntimeCallbacks {
 const UI_BLOCKING_SELECTOR =
   'button, a, input, select, textarea, label, dialog, header, footer, .reading-surface, .panel, .notice-banner';
 
+function detectSoftwareWebGL(gl: WebGL2RenderingContext): boolean {
+  try {
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const rendererStr = ext
+      ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) ?? '')
+      : String(gl.getParameter(gl.RENDERER) ?? '');
+    return /swiftshader|llvmpipe|softpipe|software|basic render|mesa offscreen/i.test(rendererStr);
+  } catch {
+    return false;
+  }
+}
+
 export class ExperienceRuntime implements ExperienceRuntimeContract {
   activeSceneId: SceneId | null = null;
   contextLost = false;
@@ -40,7 +52,9 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
   private renderer: THREE.WebGLRenderer | null = null;
   private postPipeline: PostProcessingPipeline | null = null;
   private envRenderTarget: THREE.WebGLRenderTarget | null = null;
+  private isSoftwareRenderer = false;
   private rafId: number | null = null;
+  private softTimerId: number | null = null;
   private lastFrameTimeMs = 0;
   private pageHidden = false;
   private motionAllowed = true;
@@ -69,16 +83,22 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
         throw new Error('WEBGL2_UNSUPPORTED');
       }
 
+      this.isSoftwareRenderer = detectSoftwareWebGL(gl);
+      if (this.isSoftwareRenderer && this.qualityManager.getActiveTier() !== 'STATIC') {
+        this.qualityManager.forceTier('LITE');
+      }
+
       const profile = this.qualityManager.getActiveProfile();
       const renderer = new THREE.WebGLRenderer({
-        antialias: profile.maxDpr > 1,
+        antialias: !this.isSoftwareRenderer && profile.maxDpr > 1,
         alpha: false,
-        powerPreference: 'high-performance',
+        powerPreference: this.isSoftwareRenderer ? 'low-power' : 'high-performance',
       });
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.08;
-      renderer.shadowMap.enabled = profile.effects.dynamicShadows !== 'none';
+      renderer.shadowMap.enabled =
+        !this.isSoftwareRenderer && profile.effects.dynamicShadows !== 'none';
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
       renderer.domElement.style.width = '100%';
@@ -92,7 +112,9 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
       const height = Math.max(1, this.container.clientHeight || window.innerHeight);
       const dpr = Math.min(window.devicePixelRatio || 1, profile.maxDpr);
 
-      this.envRenderTarget = createStudioEnvironment(renderer);
+      if (!this.isSoftwareRenderer) {
+        this.envRenderTarget = createStudioEnvironment(renderer);
+      }
       this.postPipeline = new PostProcessingPipeline(renderer, width, height, dpr, profile);
       this.handleResize();
     } catch {
@@ -228,7 +250,9 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
   };
 
   setQualityPreference(preference: QualityPreference, fallbackAutoTier: QualityTier): void {
-    const profile = this.qualityManager.setPreference(preference, fallbackAutoTier);
+    // На программном рендерере (SwiftShader / без GPU) AUTO всегда держит безопасный LITE
+    const safeAutoTier: QualityTier = this.isSoftwareRenderer ? 'LITE' : fallbackAutoTier;
+    const profile = this.qualityManager.setPreference(preference, safeAutoTier);
     this.applyProfileToRuntime(profile);
   }
 
@@ -260,7 +284,8 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
 
   private applyProfileToRuntime(profile: QualityProfile): void {
     if (this.renderer) {
-      this.renderer.shadowMap.enabled = profile.effects.dynamicShadows !== 'none';
+      this.renderer.shadowMap.enabled =
+        !this.isSoftwareRenderer && profile.effects.dynamicShadows !== 'none';
     }
     this.postPipeline?.applyQuality(profile);
     this.handleResize();
@@ -369,7 +394,9 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
       const height = Math.max(1, this.container.clientHeight || window.innerHeight);
       const dpr = Math.min(window.devicePixelRatio || 1, profile.maxDpr);
 
-      this.envRenderTarget = createStudioEnvironment(this.renderer);
+      this.envRenderTarget = this.isSoftwareRenderer
+        ? null
+        : createStudioEnvironment(this.renderer);
       this.postPipeline = new PostProcessingPipeline(this.renderer, width, height, dpr, profile);
     } else {
       this.envRenderTarget = null;
@@ -420,13 +447,21 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
   }
 
   private startLoop(): void {
-    if (this.rafId !== null || this.pageHidden || this.contextLost || !this.activeSceneId) {
+    if (
+      this.rafId !== null ||
+      this.softTimerId !== null ||
+      this.pageHidden ||
+      this.contextLost ||
+      !this.activeSceneId
+    ) {
       return;
     }
+
     this.lastFrameTimeMs = performance.now();
-    const tick = (nowMs: number) => {
+
+    const stepFrame = (nowMs: number) => {
       if (this.pageHidden || this.contextLost || !this.activeSceneId || !this.renderer) {
-        this.rafId = null;
+        this.stopLoop();
         return;
       }
 
@@ -447,16 +482,36 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
         this.renderScene(scene, effDt);
       }
 
-      this.rafId = requestAnimationFrame(tick);
+      this.scheduleNextFrame(stepFrame);
     };
 
-    this.rafId = requestAnimationFrame(tick);
+    this.scheduleNextFrame(stepFrame);
+  }
+
+  private scheduleNextFrame(stepFrame: (nowMs: number) => void): void {
+    if (this.isSoftwareRenderer) {
+      // На программном рендерере оставляем окну браузера паузу между кадрами для мгновенного отклика UI
+      this.softTimerId = window.setTimeout(() => {
+        this.softTimerId = null;
+        stepFrame(performance.now());
+      }, 90);
+      return;
+    }
+
+    this.rafId = requestAnimationFrame((ts) => {
+      this.rafId = null;
+      stepFrame(ts);
+    });
   }
 
   private stopLoop(): void {
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
+    }
+    if (this.softTimerId !== null) {
+      window.clearTimeout(this.softTimerId);
+      this.softTimerId = null;
     }
   }
 
