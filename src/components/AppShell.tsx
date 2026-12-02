@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAppState } from '@/core/state/AppStateContext';
+import { experienceBus } from '@/core/state/experienceBus';
 
 const MENU_LINKS = [
   { num: '01', to: '/', label: 'Главная — Центр знаний' },
@@ -19,7 +20,6 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const location = useLocation();
 
-  // Выставляем тему мира для CSS-токенов
   useEffect(() => {
     const isIndustrial =
       location.pathname.includes('occupational-safety') ||
@@ -34,12 +34,13 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
     }
   }, [location.pathname]);
 
-  // Закрываем меню при смене маршрута
   useEffect(() => {
     setMenuOpen(false);
   }, [location.pathname]);
 
   useEffect(() => {
+    experienceBus.emit('menuToggle', menuOpen);
+
     const dialog = dialogRef.current;
     if (!dialog) return;
 
@@ -61,7 +62,6 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
         Перейти к основному содержанию
       </a>
 
-      {/* Изолированный контейнер под 3D-слой (подключим в Шаге 3) */}
       <div
         id="experience-stage-root"
         className="stage-backdrop"
@@ -76,6 +76,19 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
           </Link>
 
           <div className="header-actions">
+            <button
+              type="button"
+              className="btn btn-ghost"
+              aria-pressed={snapshot.preferences.soundEnabled}
+              onClick={() => {
+                const next = !snapshot.preferences.soundEnabled;
+                void updatePreferences({ soundEnabled: next });
+                if (next) experienceBus.emit('uiSound', 'click');
+              }}
+            >
+              {effective.soundActive ? 'Звук: ВКЛ' : 'Звук: ВЫКЛ'}
+            </button>
+
             <button
               type="button"
               className="btn btn-ghost"
@@ -95,7 +108,10 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
               className="btn"
               aria-haspopup="dialog"
               aria-expanded={menuOpen}
-              onClick={() => setMenuOpen(true)}
+              onClick={() => {
+                experienceBus.emit('uiSound', 'click');
+                setMenuOpen(true);
+              }}
             >
               Меню
             </button>
@@ -127,7 +143,14 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
             <ul className="menu-nav">
               {MENU_LINKS.map((item) => (
                 <li key={item.to}>
-                  <Link to={item.to} onClick={() => setMenuOpen(false)}>
+                  <Link
+                    to={item.to}
+                    onMouseEnter={() => experienceBus.emit('uiSound', 'hover')}
+                    onClick={() => {
+                      experienceBus.emit('uiSound', 'click');
+                      setMenuOpen(false);
+                    }}
+                  >
                     <span className="menu-index">{item.num}</span>
                     <span>{item.label}</span>
                   </Link>
@@ -158,7 +181,8 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
 
       <footer className="app-footer no-print">
         <div className="container">
-          SAFETY UNIVERSE — КОД БЕЗОПАСНОСТИ · Вертикальный срез v0.1 (локальный ознакомительный режим, персональные данные не собираются).
+          SAFETY UNIVERSE — КОД БЕЗОПАСНОСТИ · Вертикальный срез v0.2 (GLSL + интерактивный 3D-слой,
+          локальный ознакомительный режим).
         </div>
       </footer>
     </div>
