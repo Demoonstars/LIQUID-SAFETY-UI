@@ -12,6 +12,8 @@ import type { ScenarioRunState } from '@/core/contracts/scenario';
 import { experienceBus } from '@/core/state/experienceBus';
 import { HubScene } from '@/scenes/HubScene';
 import { IndustrialScene } from '@/scenes/IndustrialScene';
+import { PostProcessingPipeline } from './PostProcessingPipeline';
+import { createStudioEnvironment } from './ProceduralTextures';
 import { QualityManager } from './QualityManager';
 import { ResourceRegistry } from './ResourceRegistry';
 
@@ -36,6 +38,8 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
   private readonly unsubscribers: Array<() => void> = [];
 
   private renderer: THREE.WebGLRenderer | null = null;
+  private postPipeline: PostProcessingPipeline | null = null;
+  private envRenderTarget: THREE.WebGLRenderTarget | null = null;
   private rafId: number | null = null;
   private lastFrameTimeMs = 0;
   private pageHidden = false;
@@ -52,6 +56,7 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
 
     this.initRenderer();
     this.registerScenes();
+    this.applyEnvironmentToScenes();
     this.bindEvents();
     this.bindBus();
   }
@@ -64,16 +69,16 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
         throw new Error('WEBGL2_UNSUPPORTED');
       }
 
+      const profile = this.qualityManager.getActiveProfile();
       const renderer = new THREE.WebGLRenderer({
-        antialias: this.qualityManager.getActiveProfile().maxDpr > 1,
+        antialias: profile.maxDpr > 1,
         alpha: false,
         powerPreference: 'high-performance',
       });
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.06;
-      renderer.shadowMap.enabled =
-        this.qualityManager.getActiveProfile().effects.dynamicShadows !== 'none';
+      renderer.toneMappingExposure = 1.08;
+      renderer.shadowMap.enabled = profile.effects.dynamicShadows !== 'none';
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
       renderer.domElement.style.width = '100%';
@@ -82,6 +87,13 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
 
       this.container.replaceChildren(renderer.domElement);
       this.renderer = renderer;
+
+      const width = Math.max(1, this.container.clientWidth || window.innerWidth);
+      const height = Math.max(1, this.container.clientHeight || window.innerHeight);
+      const dpr = Math.min(window.devicePixelRatio || 1, profile.maxDpr);
+
+      this.envRenderTarget = createStudioEnvironment(renderer);
+      this.postPipeline = new PostProcessingPipeline(renderer, width, height, dpr, profile);
       this.handleResize();
     } catch {
       this.renderer = null;
@@ -94,6 +106,15 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
   private registerScenes(): void {
     this.scenes.set('hub', new HubScene(this.registry));
     this.scenes.set('industrial', new IndustrialScene(this.registry));
+  }
+
+  private applyEnvironmentToScenes(): void {
+    const tex = this.envRenderTarget?.texture ?? null;
+    for (const scene of this.scenes.values()) {
+      if (scene instanceof HubScene || scene instanceof IndustrialScene) {
+        scene.setEnvironmentMap(tex);
+      }
+    }
   }
 
   private bindBus(): void {
@@ -199,6 +220,7 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
 
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height, false);
+    this.postPipeline?.resize(width, height, dpr);
 
     for (const scene of this.scenes.values()) {
       scene.resize(width, height, dpr);
@@ -240,6 +262,7 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
     if (this.renderer) {
       this.renderer.shadowMap.enabled = profile.effects.dynamicShadows !== 'none';
     }
+    this.postPipeline?.applyQuality(profile);
     this.handleResize();
     for (const scene of this.scenes.values()) {
       scene.applyQuality(profile);
@@ -265,7 +288,7 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
       }
       this.activeSceneId = null;
       this.stopLoop();
-      this.container.style.opacity = '0.18';
+      this.container.style.opacity = '0.2';
       return;
     }
 
@@ -337,6 +360,23 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
       scene.dispose();
     }
     this.registry.disposeAll();
+    this.envRenderTarget?.dispose();
+    this.postPipeline?.dispose();
+
+    if (this.renderer) {
+      const profile = this.qualityManager.getActiveProfile();
+      const width = Math.max(1, this.container.clientWidth || window.innerWidth);
+      const height = Math.max(1, this.container.clientHeight || window.innerHeight);
+      const dpr = Math.min(window.devicePixelRatio || 1, profile.maxDpr);
+
+      this.envRenderTarget = createStudioEnvironment(this.renderer);
+      this.postPipeline = new PostProcessingPipeline(this.renderer, width, height, dpr, profile);
+    } else {
+      this.envRenderTarget = null;
+      this.postPipeline = null;
+    }
+
+    this.applyEnvironmentToScenes();
     this.activeSceneId = null;
 
     if (resumeTarget) {
@@ -356,6 +396,26 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
     } else if (!this.contextLost && this.activeSceneId) {
       this.scenes.get(this.activeSceneId)?.resume();
       this.startLoop();
+    }
+  }
+
+  private renderScene(scene: SceneContract, deltaSec: number): void {
+    if (!this.renderer) return;
+
+    let threeScene: THREE.Scene | null = null;
+    let camera: THREE.Camera | null = null;
+
+    if (scene instanceof HubScene || scene instanceof IndustrialScene) {
+      threeScene = scene.threeScene;
+      camera = scene.camera;
+    }
+
+    if (!threeScene || !camera) return;
+
+    if (this.postPipeline) {
+      this.postPipeline.render(threeScene, camera, deltaSec);
+    } else {
+      this.renderer.render(threeScene, camera);
     }
   }
 
@@ -382,12 +442,9 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
 
       const scene = this.scenes.get(this.activeSceneId);
       if (scene && scene.state === 'ACTIVE') {
-        scene.update(this.motionAllowed ? deltaSec : deltaSec * 0.05);
-        if (scene instanceof HubScene) {
-          this.renderer.render(scene.threeScene, scene.camera);
-        } else if (scene instanceof IndustrialScene) {
-          this.renderer.render(scene.threeScene, scene.camera);
-        }
+        const effDt = this.motionAllowed ? deltaSec : deltaSec * 0.05;
+        scene.update(effDt);
+        this.renderScene(scene, effDt);
       }
 
       this.rafId = requestAnimationFrame(tick);
@@ -428,6 +485,11 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
     }
     this.scenes.clear();
     this.registry.disposeAll();
+
+    this.postPipeline?.dispose();
+    this.postPipeline = null;
+    this.envRenderTarget?.dispose();
+    this.envRenderTarget = null;
     this.audioEngine.destroy();
 
     this.renderer?.dispose();
