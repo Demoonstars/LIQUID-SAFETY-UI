@@ -64,16 +64,18 @@ export interface GenesisStarUniforms {
   uTime: THREE.IUniform<number>;
   uAccentColor: THREE.IUniform<THREE.Color>;
   uMotion: THREE.IUniform<number>;
+  uImpactFlash: THREE.IUniform<number>;
 }
 
 /**
- * Живая рождающаяся звезда: 3D Domain-Warped FBM плазма, солнечная грануляция и мягкое HDR-свечение.
+ * Живая звезда-Солнце: кипящая Domain-Warped плазма, солнечная грануляция и отклик на сгорание частиц.
  */
 export function createGenesisStarMaterial(accentHex: number): THREE.ShaderMaterial {
   const uniforms: GenesisStarUniforms = {
     uTime: { value: 0 },
     uAccentColor: { value: new THREE.Color(accentHex) },
     uMotion: { value: 1.0 },
+    uImpactFlash: { value: 0.0 },
   };
 
   return new THREE.ShaderMaterial({
@@ -90,9 +92,9 @@ export function createGenesisStarMaterial(accentHex: number): THREE.ShaderMateri
 
       void main() {
         vec3 unitPos = normalize(position);
-        float t = uTime * 0.24 * uMotion;
-        float n = fbm3(unitPos * 2.3 + vec3(t, -t * 0.7, t * 0.5));
-        float disp = n * 0.055 * uMotion;
+        float t = uTime * 0.28 * uMotion;
+        float n = fbm3(unitPos * 2.5 + vec3(t, -t * 0.72, t * 0.55));
+        float disp = n * 0.062 * uMotion;
 
         vec3 displaced = position + normal * disp;
         vec4 mvPos = modelViewMatrix * vec4(displaced, 1.0);
@@ -110,6 +112,7 @@ export function createGenesisStarMaterial(accentHex: number): THREE.ShaderMateri
       uniform float uTime;
       uniform vec3 uAccentColor;
       uniform float uMotion;
+      uniform float uImpactFlash;
 
       varying vec3 vNormal;
       varying vec3 vViewDir;
@@ -117,34 +120,93 @@ export function createGenesisStarMaterial(accentHex: number): THREE.ShaderMateri
       varying float vDisplacement;
 
       void main() {
-        float t = uTime * 0.28 * uMotion;
+        float t = uTime * 0.34 * uMotion;
 
-        // Domain warping: плазма перетекает и закручивается сама в себя
         vec3 q = vec3(
-          fbm3(vUnitPos * 2.4 + vec3(t, 0.0, -t * 0.6)),
-          fbm3(vUnitPos * 2.4 + vec3(-t * 0.5, t * 0.8, 2.4)),
-          fbm3(vUnitPos * 2.4 + vec3(1.7, -t * 0.4, t * 0.9))
+          fbm3(vUnitPos * 2.6 + vec3(t, 0.0, -t * 0.6)),
+          fbm3(vUnitPos * 2.6 + vec3(-t * 0.5, t * 0.85, 2.4)),
+          fbm3(vUnitPos * 2.6 + vec3(1.7, -t * 0.45, t * 0.9))
         );
-        float plasma = fbm3(vUnitPos * 3.1 + q * 1.45 - vec3(t * 0.4));
-        float heat = clamp(plasma * 0.55 + 0.52 + vDisplacement * 0.25, 0.0, 1.0);
+        float plasma = fbm3(vUnitPos * 3.4 + q * 1.55 - vec3(t * 0.45));
+        float fineCells = snoise(vUnitPos * 14.0 + q * 2.0 + t * 0.9) * 0.14;
+        float heat = clamp(plasma * 0.54 + 0.52 + fineCells + vDisplacement * 0.28, 0.0, 1.0);
 
         float ndv = max(dot(normalize(vNormal), normalize(vViewDir)), 0.0);
-        float limb = pow(1.0 - ndv, 2.2);
+        float limb = pow(1.0 - ndv, 2.1);
 
-        // Многоступенчатая палитра рождения звезды (от глубокого жара к золотой фотосфере и белому ядру)
-        vec3 deepEmber = mix(vec3(0.24, 0.07, 0.03), uAccentColor * 0.35, 0.35);
-        vec3 midPlasma = mix(vec3(0.92, 0.44, 0.12), uAccentColor, 0.58);
-        vec3 hotGold = mix(vec3(1.0, 0.88, 0.64), uAccentColor + vec3(0.45), 0.35);
-        vec3 coreWhite = vec3(1.28, 1.18, 0.98);
+        // Реалистичный спектр солнечной фотосферы: тёмные пятна -> оранжевая плазма -> золото -> белое ядро
+        vec3 sunspot = vec3(0.22, 0.045, 0.01);
+        vec3 chromosphere = mix(vec3(0.95, 0.34, 0.06), uAccentColor, 0.48);
+        vec3 photosphere = mix(vec3(1.0, 0.82, 0.42), uAccentColor + vec3(0.35), 0.32);
+        vec3 whiteCore = vec3(1.38, 1.26, 1.02);
 
-        vec3 color = mix(deepEmber, midPlasma, smoothstep(0.18, 0.55, heat));
-        color = mix(color, hotGold, smoothstep(0.52, 0.82, heat));
-        color = mix(color, coreWhite, smoothstep(0.78, 0.98, heat));
+        vec3 color = mix(sunspot, chromosphere, smoothstep(0.14, 0.48, heat));
+        color = mix(color, photosphere, smoothstep(0.46, 0.78, heat));
+        color = mix(color, whiteCore, smoothstep(0.75, 0.96, heat));
 
-        // Мягкое корональное свечение по краю диска звезды
-        color += mix(hotGold, uAccentColor * 1.35, 0.55) * limb * 0.95;
+        // Солнечная корона по краю и краткий импульс при сгорании залетающих частиц
+        color += mix(photosphere, uAccentColor * 1.45, 0.5) * limb * (1.05 + uImpactFlash * 0.45);
+        color += vec3(0.22, 0.18, 0.12) * uImpactFlash;
 
         gl_FragColor = vec4(color, 1.0);
+      }
+    `,
+  });
+}
+
+export interface SolarFlareUniforms {
+  [uniform: string]: THREE.IUniform<unknown>;
+  uTime: THREE.IUniform<number>;
+  uColor: THREE.IUniform<THREE.Color>;
+  uPhase: THREE.IUniform<number>;
+}
+
+/**
+ * Солнечные протуберанцы (магнитные дуги кипящей плазмы, вырывающиеся из звезды и возвращающиеся обратно).
+ */
+export function createSolarFlareMaterial(colorHex: number, phase: number): THREE.ShaderMaterial {
+  const uniforms: SolarFlareUniforms = {
+    uTime: { value: 0 },
+    uColor: { value: new THREE.Color(colorHex) },
+    uPhase: { value: phase },
+  };
+
+  return new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uPhase;
+      varying vec2 vUv;
+
+      void main() {
+        vUv = uv;
+        float archMid = sin(uv.x * 3.14159);
+        float sway = sin(uTime * 1.8 + uPhase + uv.x * 6.0) * 0.045 * archMid;
+        vec3 pos = position + normal * sway;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform vec3 uColor;
+      uniform float uPhase;
+      varying vec2 vUv;
+
+      void main() {
+        // Цикл вспышки: протуберанец то разгорается, то стихает органично
+        float eruption = 0.45 + 0.55 * sin(uTime * 0.72 + uPhase);
+        float flow = sin(vUv.x * 16.0 - uTime * 3.6 + uPhase) * 0.5 + 0.5;
+        float endsFade = smoothstep(0.0, 0.16, vUv.x) * (1.0 - smoothstep(0.84, 1.0, vUv.x));
+        float coreTube = sin(vUv.y * 3.14159);
+
+        vec3 hot = mix(uColor, vec3(1.0, 0.94, 0.78), 0.55 * flow);
+        float alpha = endsFade * pow(coreTube, 1.3) * (0.35 + 0.65 * flow) * eruption;
+
+        gl_FragColor = vec4(hot * 1.45, clamp(alpha, 0.0, 0.92));
       }
     `,
   });
@@ -157,7 +219,7 @@ export interface StarCoronaUniforms {
 }
 
 /**
- * Объёмная звёздная корона вокруг рождающейся звезды.
+ * Расходящийся солнечный жар (тепловая корона и волны солнечного ветра).
  */
 export function createStarCoronaMaterial(accentHex: number): THREE.ShaderMaterial {
   const uniforms: StarCoronaUniforms = {
@@ -193,10 +255,18 @@ export function createStarCoronaMaterial(accentHex: number): THREE.ShaderMateria
       varying vec3 vLocalPos;
 
       void main() {
-        float intensity = pow(max(0.0, dot(-normalize(vNormal), normalize(vViewDir))), 2.6);
-        float rays = 0.84 + 0.16 * sin(atan(vLocalPos.y, vLocalPos.x) * 9.0 + uTime * 0.7);
-        vec3 col = mix(vec3(1.0, 0.78, 0.42), uAccentColor, 0.52);
-        gl_FragColor = vec4(col * 1.15, intensity * rays * 0.78);
+        float edge = max(0.0, dot(-normalize(vNormal), normalize(vViewDir)));
+        float halo = pow(edge, 2.35);
+
+        float angle = atan(vLocalPos.y, vLocalPos.x);
+        float raysA = sin(angle * 11.0 + uTime * 0.9) * 0.5 + 0.5;
+        float raysB = cos(angle * 7.0 - uTime * 0.65 + vLocalPos.z * 4.0) * 0.5 + 0.5;
+        float heatWave = 0.78 + 0.22 * sin(edge * 14.0 - uTime * 3.1);
+
+        vec3 warmHeat = mix(vec3(1.0, 0.58, 0.18), uAccentColor, 0.45);
+        float alpha = halo * (0.68 + 0.32 * raysA * raysB) * heatWave * 0.85;
+
+        gl_FragColor = vec4(warmHeat * 1.25, clamp(alpha, 0.0, 0.85));
       }
     `,
   });
@@ -208,9 +278,6 @@ export interface DeepSpaceUniforms {
   uAccentColor: THREE.IUniform<THREE.Color>;
 }
 
-/**
- * Глубокий космический купол с мягкой туманностью рождения звезды.
- */
 export function createDeepSpaceNebulaMaterial(accentHex: number): THREE.ShaderMaterial {
   const uniforms: DeepSpaceUniforms = {
     uTime: { value: 0 },
@@ -235,19 +302,19 @@ export function createDeepSpaceNebulaMaterial(accentHex: number): THREE.ShaderMa
       varying vec3 vDir;
 
       void main() {
-        vec3 baseSpace = vec3(0.028, 0.042, 0.068);
-        vec3 midSpace = vec3(0.055, 0.082, 0.13);
+        vec3 baseSpace = vec3(0.022, 0.034, 0.056);
+        vec3 midSpace = vec3(0.048, 0.072, 0.118);
 
-        float band = exp(-abs(vDir.y + vDir.x * 0.22) * 3.4);
-        float cloudA = fbm3(vDir * 2.6 + vec3(uTime * 0.015, 0.0, -uTime * 0.01)) * 0.5 + 0.5;
-        float cloudB = fbm3(vDir * 5.2 - vec3(0.0, uTime * 0.012, 0.0)) * 0.5 + 0.5;
+        float band = exp(-abs(vDir.y + vDir.x * 0.24) * 3.2);
+        float cloudA = fbm3(vDir * 2.5 + vec3(uTime * 0.014, 0.0, -uTime * 0.01)) * 0.5 + 0.5;
+        float cloudB = fbm3(vDir * 5.0 - vec3(0.0, uTime * 0.011, 0.0)) * 0.5 + 0.5;
 
-        vec3 nebulaCool = vec3(0.11, 0.2, 0.36);
-        vec3 nebulaWarm = mix(vec3(0.45, 0.28, 0.14), uAccentColor * 0.65, 0.5);
+        vec3 nebulaCool = vec3(0.09, 0.18, 0.34);
+        vec3 nebulaWarm = mix(vec3(0.42, 0.24, 0.11), uAccentColor * 0.55, 0.48);
 
-        vec3 color = mix(baseSpace, midSpace, band * 0.7);
-        color += nebulaCool * smoothstep(0.35, 0.85, cloudA) * band * 0.42;
-        color += nebulaWarm * smoothstep(0.48, 0.92, cloudB * cloudA) * band * 0.32;
+        vec3 color = mix(baseSpace, midSpace, band * 0.72);
+        color += nebulaCool * smoothstep(0.36, 0.84, cloudA) * band * 0.42;
+        color += nebulaWarm * smoothstep(0.5, 0.92, cloudB * cloudA) * band * 0.28;
 
         gl_FragColor = vec4(color, 1.0);
       }
@@ -263,8 +330,8 @@ export interface AccretionDiskUniforms {
 }
 
 /**
- * Шейдерный аккреционный диск гравитационного портала (Чёрной дыры направления):
- * спиральные потоки плазмы, яркая фотонная кромка у горизонта событий и мягкое растворение снаружи.
+ * Аккреционный диск Чёрной дыры в духе Гаргантюа: спиральное втягивание плазмы,
+ * релятивистское усиление яркости с одной стороны и горячая фотонная кромка.
  */
 export function createBlackHoleDiskMaterial(colorHex: number): THREE.ShaderMaterial {
   const uniforms: AccretionDiskUniforms = {
@@ -296,24 +363,25 @@ export function createBlackHoleDiskMaterial(colorHex: number): THREE.ShaderMater
         vec2 p = (vUv - 0.5) * 2.0;
         float r = length(p);
 
-        // Внутренний радиус (горизонт событий ~0.34) и внешний край (~1.0)
-        if (r < 0.31 || r > 1.0) discard;
+        if (r < 0.28 || r > 1.0) discard;
 
         float angle = atan(p.y, p.x);
-        float spiralA = sin(angle * 3.0 - r * 14.0 + uTime * 2.1) * 0.5 + 0.5;
-        float spiralB = cos(angle * 5.0 - r * 22.0 + uTime * 2.8) * 0.5 + 0.5;
-        float filaments = mix(0.45, 1.0, spiralA * 0.65 + spiralB * 0.35);
+        float spiralA = sin(angle * 4.0 - r * 18.0 + uTime * 2.6) * 0.5 + 0.5;
+        float spiralB = cos(angle * 7.0 - r * 26.0 + uTime * 3.4) * 0.5 + 0.5;
+        float swirl = mix(0.38, 1.0, spiralA * 0.62 + spiralB * 0.38);
 
-        // Яркое фотонное кольцо прямо на границе чёрной дыры
-        float photonRing = exp(-pow((r - 0.35) * 18.0, 2.0)) * 1.65;
-        float innerEdge = smoothstep(0.31, 0.36, r);
-        float outerFade = pow(1.0 - smoothstep(0.38, 1.0, r), 1.85);
+        // Релятивистское доплеровское усиление с одной стороны диска
+        float doppler = 0.78 + 0.34 * sin(angle + 0.9);
 
-        vec3 hotEdge = mix(uColor, vec3(1.0, 0.96, 0.9), 0.62);
-        vec3 col = mix(uColor, hotEdge, clamp(photonRing * 0.6 + (1.0 - r) * 0.5, 0.0, 1.0));
+        float photonRing = exp(-pow((r - 0.32) * 19.0, 2.0)) * 1.9;
+        float innerEdge = smoothstep(0.28, 0.33, r);
+        float outerFade = pow(1.0 - smoothstep(0.35, 1.0, r), 1.65);
 
-        float alpha = (innerEdge * outerFade * filaments * 0.92 + photonRing * 0.72) * uIntensity;
-        gl_FragColor = vec4(col * (1.05 + photonRing * 0.45), clamp(alpha, 0.0, 1.0));
+        vec3 hotCore = mix(uColor, vec3(1.0, 0.97, 0.92), 0.66);
+        vec3 col = mix(uColor, hotCore, clamp(photonRing * 0.62 + (1.0 - r) * 0.52, 0.0, 1.0));
+
+        float alpha = (innerEdge * outerFade * swirl * doppler * 0.95 + photonRing * 0.78) * uIntensity;
+        gl_FragColor = vec4(col * (1.15 + photonRing * 0.5), clamp(alpha, 0.0, 1.0));
       }
     `,
   });
@@ -326,7 +394,7 @@ export interface PhotonRingUniforms {
 }
 
 /**
- * Фотонное кольцо гравитационного линзирования вокруг горизонта событий (всегда обводит Чёрную дыру).
+ * Кольцо гравитационного линзирования вокруг горизонта событий Чёрной дыры.
  */
 export function createPhotonRingMaterial(colorHex: number): THREE.ShaderMaterial {
   const uniforms: PhotonRingUniforms = {
@@ -357,9 +425,80 @@ export function createPhotonRingMaterial(colorHex: number): THREE.ShaderMaterial
 
       void main() {
         float ndv = max(dot(normalize(vNormal), normalize(vViewDir)), 0.0);
-        float rim = pow(1.0 - ndv, 3.6);
-        vec3 col = mix(uColor, vec3(1.0, 0.97, 0.9), 0.45);
-        gl_FragColor = vec4(col * 1.45, rim * 0.95 * uIntensity);
+        float rim = pow(1.0 - ndv, 3.2);
+        vec3 col = mix(uColor, vec3(1.0, 0.97, 0.9), 0.5);
+        gl_FragColor = vec4(col * 1.6, rim * 0.98 * uIntensity);
+      }
+    `,
+  });
+}
+
+export interface PlanetUniforms {
+  [uniform: string]: THREE.IUniform<unknown>;
+  uTime: THREE.IUniform<number>;
+  uColor: THREE.IUniform<THREE.Color>;
+}
+
+/**
+ * Живая освоенная Планета (в неё превращается Чёрная дыра после успешной сдачи теста направления!).
+ * Освещается напрямую от центрального Солнца (0,0,0), имеет континенты, облака и голубовато-золотую атмосферу.
+ */
+export function createPlanetSurfaceMaterial(colorHex: number): THREE.ShaderMaterial {
+  const uniforms: PlanetUniforms = {
+    uTime: { value: 0 },
+    uColor: { value: new THREE.Color(colorHex) },
+  };
+
+  return new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader: /* glsl */ `
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      varying vec3 vLocalPos;
+      varying vec3 vViewDir;
+
+      void main() {
+        vLocalPos = normalize(position);
+        vec4 worldPos = modelMatrix * vec4(position, 1.0);
+        vWorldPos = worldPos.xyz;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        vec4 mvPos = viewMatrix * worldPos;
+        vViewDir = normalize(-mvPos.xyz);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      ${SIMPLEX_3D_GLSL}
+      uniform float uTime;
+      uniform vec3 uColor;
+
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      varying vec3 vLocalPos;
+      varying vec3 vViewDir;
+
+      void main() {
+        float terrain = fbm3(vLocalPos * 3.8);
+        float clouds = fbm3(vLocalPos * 5.2 + vec3(uTime * 0.08, 0.0, -uTime * 0.05));
+
+        vec3 ocean = mix(vec3(0.06, 0.16, 0.28), uColor * 0.45, 0.38);
+        vec3 land = mix(vec3(0.24, 0.34, 0.42), uColor, 0.68);
+        vec3 surface = mix(ocean, land, smoothstep(-0.08, 0.22, terrain));
+        surface = mix(surface, vec3(0.95, 0.97, 1.0), smoothstep(0.26, 0.65, clouds) * 0.42);
+
+        // Свет падает от центрального Солнца (0, 0, 0)
+        vec3 sunDir = normalize(-vWorldPos);
+        float ndl = max(dot(normalize(vWorldNormal), sunDir), 0.0);
+        float dayLight = 0.22 + 0.95 * smoothstep(-0.15, 0.85, ndl);
+
+        // Светящийся атмосферный лимб
+        vec3 viewN = normalize((viewMatrix * vec4(vWorldNormal, 0.0)).xyz);
+        float fresnel = pow(1.0 - max(dot(viewN, normalize(vViewDir)), 0.0), 2.8);
+
+        vec3 color = surface * dayLight;
+        color += mix(uColor, vec3(0.85, 0.96, 1.0), 0.45) * fresnel * 1.15;
+
+        gl_FragColor = vec4(color, 1.0);
       }
     `,
   });
