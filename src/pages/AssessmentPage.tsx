@@ -1,18 +1,19 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   evaluateAssessmentAttempt,
   prepareAssessmentQuestions,
+  type QuestionEvaluation,
 } from '@/assessment/assessmentEngine';
 import type { AssessmentAttempt, AssessmentMode, AssessmentQuestion } from '@/core/contracts/learning';
 import { useAppState } from '@/core/state/AppStateContext';
+import { experienceBus } from '@/core/state/experienceBus';
 import { getAssessmentById, getCourseBySlug } from '@/courses/catalog';
 
 function buildInitialAnswers(questions: readonly AssessmentQuestion[]): Record<string, string[]> {
   const initial: Record<string, string[]> = {};
   for (const q of questions) {
     if (q.kind === 'sequence') {
-      // Начальный порядок для задания на последовательность (переставленный на 1 сдвиг)
       const ids = q.options.map((o) => o.id);
       if (ids.length > 1) {
         const last = ids.pop();
@@ -30,9 +31,10 @@ export function AssessmentPage() {
   const { testSlug = '' } = useParams();
   const spec = getAssessmentById(testSlug);
   const course = getCourseBySlug('workplace-risks-and-ppe');
-  const { recordAssessmentAttempt } = useAppState();
+  const { recordAssessmentAttempt, effective } = useAppState();
 
   const [mode, setMode] = useState<AssessmentMode>('training');
+  const [allowMusicInExam, setAllowMusicInExam] = useState(false);
   const [seed, setSeed] = useState(1);
 
   const questions = useMemo(() => {
@@ -48,7 +50,19 @@ export function AssessmentPage() {
   const [answers, setAnswers] = useState<Record<string, string[]>>(() =>
     buildInitialAnswers(questions),
   );
-  const [resultAttempt, setResultAttempt] = useState<AssessmentAttempt | null>(null);
+  const [resultData, setResultData] = useState<{
+    readonly attempt: AssessmentAttempt;
+    readonly details: readonly QuestionEvaluation[];
+  } | null>(null);
+
+  // По умолчанию приглушаем фоновую музыку в режиме итоговой проверки
+  useEffect(() => {
+    const shouldMute = mode === 'exam' && !allowMusicInExam && !resultData;
+    experienceBus.emit('examAudioMute', shouldMute);
+    return () => {
+      experienceBus.emit('examAudioMute', false);
+    };
+  }, [mode, allowMusicInExam, resultData]);
 
   if (!spec) {
     return (
@@ -60,6 +74,8 @@ export function AssessmentPage() {
       </section>
     );
   }
+
+  const answeredCount = questions.filter((q) => (answers[q.id]?.length ?? 0) > 0).length;
 
   const handleSingleChange = (qId: string, optId: string) => {
     setAnswers((prev) => ({ ...prev, [qId]: [optId] }));
@@ -91,23 +107,34 @@ export function AssessmentPage() {
   };
 
   const handleSubmit = async () => {
-    const { attempt } = evaluateAssessmentAttempt({
+    const evaluated = evaluateAssessmentAttempt({
       spec,
       courseVersion: course?.courseVersion ?? '0.1.0-demo',
       mode,
       answers,
     });
-    setResultAttempt(attempt);
-    await recordAssessmentAttempt(attempt);
+    setResultData(evaluated);
+    experienceBus.emit('uiSound', evaluated.attempt.passed ? 'success' : 'warn');
+    await recordAssessmentAttempt(evaluated.attempt);
   };
 
   const handleRestart = (nextMode: AssessmentMode = mode) => {
     setMode(nextMode);
-    setResultAttempt(null);
+    setResultData(null);
     const nextSeed = seed + 1;
     setSeed(nextSeed);
     setAnswers(buildInitialAnswers(questions));
   };
+
+  const resultAttempt = resultData?.attempt ?? null;
+  const correctCount = resultData?.details.filter((d) => d.isCorrect).length ?? 0;
+  const wrongCount = resultData ? resultData.details.length - correctCount : 0;
+  const failedQuestions = resultData
+    ? resultData.details
+        .filter((d) => !d.isCorrect)
+        .map((d) => questions.find((q) => q.id === d.questionId))
+        .filter((q): q is AssessmentQuestion => q !== undefined)
+    : [];
 
   return (
     <div className="stack-lg">
@@ -115,10 +142,14 @@ export function AssessmentPage() {
         <div className="btn-row">
           <span className="badge">Тест · v{spec.assessmentVersion}</span>
           <span className="badge">Проходной балл: {spec.passingScorePercent}%</span>
+          <span className="badge">
+            Отвечено: {answeredCount} из {questions.length}
+          </span>
           {spec.failOnCriticalError && (
-            <span className="badge badge-warn">Ошибка в критическом вопросе блокирует зачёт</span>
+            <span className="badge badge-warn">Критическая ошибка блокирует зачёт</span>
           )}
         </div>
+
         <h1 style={{ margin: 0 }}>{spec.title}</h1>
         <p className="muted" style={{ margin: 0 }}>
           Локальная ознакомительная самопроверка: результат не является официальным протоколом
@@ -143,20 +174,101 @@ export function AssessmentPage() {
             Итоговая проверка (разбор в конце)
           </button>
         </div>
+
+        {mode === 'exam' && effective.soundActive && !resultAttempt && (
+          <div className="btn-row" style={{ alignItems: 'center' }}>
+            <span className="muted" style={{ fontSize: '0.88rem' }}>
+              {allowMusicInExam
+                ? 'Фоновая музыка включена вручную для итоговой проверки.'
+                : 'Фоновая музыка автоматически приглушена на время итоговой проверки.'}
+            </span>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => setAllowMusicInExam((prev) => !prev)}
+            >
+              {allowMusicInExam ? 'Приглушить музыку' : 'Вернуть музыку'}
+            </button>
+          </div>
+        )}
       </section>
 
       {resultAttempt && (
         <section className="reading-surface stack-md" role="status" aria-live="polite">
-          <h2 style={{ margin: 0 }}>
-            Результат: {resultAttempt.scorePercent}% —{' '}
-            <span style={{ color: resultAttempt.passed ? 'var(--status-success)' : 'var(--status-danger)' }}>
-              {resultAttempt.passed ? 'Успешно пройдено (ознакомительно)' : 'Не пройдено'}
+          <div className="header-inner" style={{ padding: 0 }}>
+            <div>
+              <span
+                className={resultAttempt.passed ? 'badge badge-ok' : 'badge badge-danger'}
+              >
+                {resultAttempt.passed ? 'Проверка пройдена (ознакомительно)' : 'Проверка не пройдена'}
+              </span>
+              <h2 style={{ margin: '0.5rem 0 0' }}>
+                Итоговый результат: {resultAttempt.scorePercent}%
+              </h2>
+            </div>
+            <span className="muted" style={{ fontSize: '0.9rem' }}>
+              Проходной балл: {spec.passingScorePercent}% · Версия теста: {resultAttempt.assessmentVersion}
             </span>
-          </h2>
-          <p className="muted" style={{ margin: 0 }}>
-            Критических ошибок безопасности: {resultAttempt.criticalErrorsCount} · Версия теста:{' '}
-            {resultAttempt.assessmentVersion} · Попытка сохранена в личном кабинете.
-          </p>
+          </div>
+
+          <div className="result-metrics">
+            <div className="metric-box">
+              <span className="metric-label">Правильно</span>
+              <strong className="metric-value" style={{ color: 'var(--status-success)' }}>
+                {correctCount} из {questions.length}
+              </strong>
+            </div>
+            <div className="metric-box">
+              <span className="metric-label">Ошибки</span>
+              <strong className="metric-value" style={{ color: wrongCount > 0 ? 'var(--status-warning)' : 'var(--text-primary)' }}>
+                {wrongCount}
+              </strong>
+            </div>
+            <div className="metric-box">
+              <span className="metric-label">Критические</span>
+              <strong
+                className="metric-value"
+                style={{
+                  color:
+                    resultAttempt.criticalErrorsCount > 0
+                      ? 'var(--status-danger)'
+                      : 'var(--status-success)',
+                }}
+              >
+                {resultAttempt.criticalErrorsCount}
+              </strong>
+            </div>
+          </div>
+
+          {failedQuestions.length > 0 && (
+            <div className="panel stack-md">
+              <strong style={{ color: 'var(--status-warning)' }}>Что необходимо повторить:</strong>
+              <ul style={{ margin: 0, paddingLeft: '1.2rem' }}>
+                {failedQuestions.map((fq) => (
+                  <li key={fq.id} style={{ marginBottom: '0.6rem' }}>
+                    <div>
+                      <strong>
+                        {fq.isCriticalSafety ? '[Критическая безопасность] ' : ''}
+                        {fq.prompt}
+                      </strong>
+                    </div>
+                    <div className="muted" style={{ fontSize: '0.9rem' }}>
+                      {fq.explanation}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <div>
+                <Link
+                  to="/courses/workplace-risks-and-ppe/lessons/pre-shift-check-and-ppe"
+                  className="btn"
+                >
+                  Повторить материал в уроке
+                </Link>
+              </div>
+            </div>
+          )}
+
           <div className="btn-row">
             <button type="button" className="btn btn-primary" onClick={() => handleRestart(mode)}>
               Пройти повторно
@@ -171,6 +283,7 @@ export function AssessmentPage() {
       <div className="stack-md">
         {questions.map((q, qIndex) => {
           const selected = answers[q.id] ?? [];
+          const evalItem = resultData?.details.find((d) => d.questionId === q.id);
           return (
             <fieldset key={q.id} className="reading-surface stack-md" style={{ margin: 0 }}>
               <legend style={{ fontWeight: 700, padding: '0 0.5rem' }}>
@@ -250,9 +363,20 @@ export function AssessmentPage() {
               )}
 
               {(resultAttempt || (mode === 'training' && selected.length > 0)) && (
-                <p className="muted" style={{ margin: 0, fontSize: '0.92rem' }}>
-                  <strong>Пояснение:</strong> {q.explanation}
-                </p>
+                <div className="panel" style={{ padding: '0.85rem 1rem' }}>
+                  {evalItem && (
+                    <strong
+                      style={{
+                        color: evalItem.isCorrect ? 'var(--status-success)' : 'var(--status-danger)',
+                      }}
+                    >
+                      {evalItem.isCorrect ? 'Ответ верный' : 'Допущена ошибка'}
+                    </strong>
+                  )}
+                  <p className="muted" style={{ margin: 0, fontSize: '0.92rem' }}>
+                    <strong>Пояснение:</strong> {q.explanation}
+                  </p>
+                </div>
               )}
             </fieldset>
           );
@@ -260,9 +384,9 @@ export function AssessmentPage() {
       </div>
 
       {!resultAttempt && (
-        <div>
+        <div className="btn-row" style={{ alignItems: 'center' }}>
           <button type="button" className="btn btn-primary" onClick={() => void handleSubmit()}>
-            Завершить и проверить ответы
+            Завершить и проверить ответы ({answeredCount}/{questions.length})
           </button>
         </div>
       )}
