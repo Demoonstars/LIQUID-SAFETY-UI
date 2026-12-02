@@ -10,6 +10,14 @@ if (!rootEl) {
   throw new Error('Контейнер #root не найден в index.html.');
 }
 
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker.register('./sw.js').catch(() => {
+      // Офлайн-кэш необязателен и не должен мешать работе платформы
+    });
+  });
+}
+
 createRoot(rootEl).render(
   <StrictMode>
     <App />
