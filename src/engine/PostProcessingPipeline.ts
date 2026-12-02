@@ -57,9 +57,9 @@ export class PostProcessingPipeline {
 
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(this.width, this.height),
-      0.24,
-      0.42,
-      0.96,
+      0.38,
+      0.56,
+      0.88,
     );
 
     this.gradePass = new ShaderPass(CINEMATIC_GRADE_SHADER);
@@ -103,19 +103,19 @@ export class PostProcessingPipeline {
     this.bloomPass.enabled = true;
 
     if (profile.tier === 'CINEMATIC') {
-      this.bloomPass.strength = 0.28;
-      this.bloomPass.radius = 0.46;
-      this.bloomPass.threshold = 0.94;
+      this.bloomPass.strength = 0.44;
+      this.bloomPass.radius = 0.62;
+      this.bloomPass.threshold = 0.85;
       this.gradePass.enabled = true;
     } else if (profile.tier === 'HIGH') {
-      this.bloomPass.strength = 0.22;
-      this.bloomPass.radius = 0.4;
-      this.bloomPass.threshold = 0.98;
+      this.bloomPass.strength = 0.36;
+      this.bloomPass.radius = 0.54;
+      this.bloomPass.threshold = 0.89;
       this.gradePass.enabled = true;
     } else {
-      this.bloomPass.strength = 0.16;
-      this.bloomPass.radius = 0.32;
-      this.bloomPass.threshold = 1.04;
+      this.bloomPass.strength = 0.26;
+      this.bloomPass.radius = 0.44;
+      this.bloomPass.threshold = 0.94;
       this.gradePass.enabled = false;
     }
   }
