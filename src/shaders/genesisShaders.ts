@@ -1,44 +1,184 @@
 import * as THREE from 'three';
 
-const FAST_NOISE_3D_GLSL = `
-  float hash31(vec3 p) {
-    p = fract(p * 0.1031);
-    p += dot(p, p.yzx + 33.33);
-    return fract((p.x + p.y) * p.z);
+let cachedNoiseBytes: Uint8Array | null = null;
+let cachedSkyBytes: Uint8Array | null = null;
+
+function hash2D(ix: number, iy: number, seed: number): number {
+  let n = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041);
+  n = (n ^ (n >>> 13)) >>> 0;
+  n = Math.imul(n, 1274126177) >>> 0;
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+}
+
+function tileValueNoise(u: number, v: number, period: number, seed: number): number {
+  const x = u * period;
+  const y = v * period;
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const fx = x - x0;
+  const fy = y - y0;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+
+  const ix0 = ((x0 % period) + period) % period;
+  const iy0 = ((y0 % period) + period) % period;
+  const ix1 = (ix0 + 1) % period;
+  const iy1 = (iy0 + 1) % period;
+
+  const n00 = hash2D(ix0, iy0, seed);
+  const n10 = hash2D(ix1, iy0, seed);
+  const n01 = hash2D(ix0, iy1, seed);
+  const n11 = hash2D(ix1, iy1, seed);
+
+  const nx0 = n00 + (n10 - n00) * sx;
+  const nx1 = n01 + (n11 - n01) * sx;
+  return nx0 + (nx1 - nx0) * sy;
+}
+
+function tileCraterHeight(u: number, v: number, grid: number, seed: number): number {
+  const x = u * grid;
+  const y = v * grid;
+  const cx = Math.floor(x);
+  const cy = Math.floor(y);
+
+  let minDist = 1.5;
+  let bestRadius = 0.34;
+
+  for (let oy = -1; oy <= 1; oy += 1) {
+    for (let ox = -1; ox <= 1; ox += 1) {
+      const gx = (((cx + ox) % grid) + grid) % grid;
+      const gy = (((cy + oy) % grid) + grid) % grid;
+      const px = cx + ox + 0.14 + hash2D(gx, gy, seed) * 0.72;
+      const py = cy + oy + 0.14 + hash2D(gx, gy, seed + 17) * 0.72;
+      const d = Math.hypot(x - px, y - py);
+      if (d < minDist) {
+        minDist = d;
+        bestRadius = 0.24 + hash2D(gx, gy, seed + 41) * 0.18;
+      }
+    }
   }
 
-  float vnoise(vec3 x) {
-    vec3 i = floor(x);
-    vec3 f = fract(x);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(
-      mix(
-        mix(hash31(i + vec3(0.0, 0.0, 0.0)), hash31(i + vec3(1.0, 0.0, 0.0)), f.x),
-        mix(hash31(i + vec3(0.0, 1.0, 0.0)), hash31(i + vec3(1.0, 1.0, 0.0)), f.x),
-        f.y
-      ),
-      mix(
-        mix(hash31(i + vec3(0.0, 0.0, 1.0)), hash31(i + vec3(1.0, 0.0, 1.0)), f.x),
-        mix(hash31(i + vec3(0.0, 1.0, 1.0)), hash31(i + vec3(1.0, 1.0, 1.0)), f.x),
-        f.y
-      ),
-      f.z
-    );
+  const r = minDist / bestRadius;
+  if (r < 1.0) {
+    const bowl = (1 - r * r) * 0.56;
+    const rim = Math.exp(-Math.pow((r - 0.92) * 5.2, 2)) * 0.26;
+    return Math.max(0, Math.min(1, 0.58 - bowl + rim));
+  }
+  const outerRim = Math.exp(-Math.pow((r - 0.96) * 4.4, 2)) * 0.2;
+  return Math.max(0, Math.min(1, 0.58 + outerRim));
+}
+
+export function createProceduralNoiseTexture(): THREE.DataTexture {
+  const size = 128;
+
+  if (!cachedNoiseBytes) {
+    const data = new Uint8Array(size * size * 4);
+    for (let y = 0; y < size; y += 1) {
+      const v = y / size;
+      for (let x = 0; x < size; x += 1) {
+        const u = x / size;
+        const idx = (y * size + x) * 4;
+
+        const fbm =
+          0.54 * tileValueNoise(u, v, 6, 11) +
+          0.3 * tileValueNoise(u, v, 12, 29) +
+          0.16 * tileValueNoise(u, v, 24, 53);
+
+        const r1 = 1 - Math.abs(tileValueNoise(u, v, 8, 71) * 2 - 1);
+        const r2 = 1 - Math.abs(tileValueNoise(u, v, 16, 103) * 2 - 1);
+        const ridged = Math.pow(r1 * 0.62 + r2 * 0.38, 1.55);
+
+        const craterBig = tileCraterHeight(u, v, 4, 137);
+        const craterMid = tileCraterHeight(u, v, 9, 191);
+        const crater = craterBig * 0.64 + craterMid * 0.36;
+
+        const grain =
+          0.55 * tileValueNoise(u, v, 28, 223) +
+          0.45 * tileValueNoise(u, v, 56, 269);
+
+        data[idx] = Math.round(Math.max(0, Math.min(1, fbm)) * 255);
+        data[idx + 1] = Math.round(Math.max(0, Math.min(1, ridged)) * 255);
+        data[idx + 2] = Math.round(Math.max(0, Math.min(1, crater)) * 255);
+        data[idx + 3] = Math.round(Math.max(0, Math.min(1, grain)) * 255);
+      }
+    }
+    cachedNoiseBytes = data;
   }
 
-  float fbm2(vec3 p) {
-    float v = 0.62 * vnoise(p);
-    v += 0.38 * vnoise(p * 2.08 + vec3(11.3, -7.1, 4.9));
-    return v;
+  const tex = new THREE.DataTexture(cachedNoiseBytes, size, size, THREE.RGBAFormat);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function createNebulaSkyTexture(): THREE.DataTexture {
+  const width = 256;
+  const height = 128;
+
+  if (!cachedSkyBytes) {
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      const v = (y + 0.5) / height;
+      const phi = v * Math.PI;
+      const sinPhi = Math.sin(phi);
+      const dirY = Math.cos(phi);
+
+      for (let x = 0; x < width; x += 1) {
+        const u = (x + 0.5) / width;
+        const theta = u * Math.PI * 2;
+        const dirX = sinPhi * Math.cos(theta);
+        const dirZ = sinPhi * Math.sin(theta);
+
+        const tilt = dirY + dirX * 0.32 - dirZ * 0.16;
+        const milkyBand = Math.exp(-Math.abs(tilt) * 3.1);
+        const coreBand = Math.exp(-Math.abs(tilt + 0.03) * 8.2);
+
+        const n1 =
+          0.62 * tileValueNoise(u, v, 6, 307) +
+          0.38 * tileValueNoise(u, v, 12, 349);
+        const n2 = tileValueNoise(u, v, 18, 401);
+        const rift = Math.max(0, Math.min(1, (tileValueNoise(u, v, 10, 443) - 0.44) / 0.36));
+
+        const blueCloud = Math.max(0, Math.min(1, (n1 * 0.66 + n2 * 0.34 - 0.32) / 0.52));
+        const warmCore = Math.max(0, Math.min(1, (n1 * n2 * 1.48 - 0.36) / 0.48));
+        const dustMask = 1 - rift * coreBand * 0.58;
+
+        let r = (0.006 + milkyBand * 0.017 + blueCloud * milkyBand * 0.028 + warmCore * coreBand * 0.13) * dustMask;
+        let g = (0.01 + milkyBand * 0.03 + blueCloud * milkyBand * (0.068 + n2 * 0.024) + warmCore * coreBand * 0.062) * dustMask;
+        let b = (0.022 + milkyBand * 0.064 + blueCloud * milkyBand * (0.165 - n2 * 0.02) + warmCore * coreBand * 0.028) * dustMask;
+
+        const idx = (y * width + x) * 4;
+        data[idx] = Math.round(Math.max(0, Math.min(1, r)) * 255);
+        data[idx + 1] = Math.round(Math.max(0, Math.min(1, g)) * 255);
+        data[idx + 2] = Math.round(Math.max(0, Math.min(1, b)) * 255);
+        data[idx + 3] = Math.round(Math.max(0, Math.min(1, coreBand * warmCore)) * 255);
+      }
+    }
+    cachedSkyBytes = data;
   }
 
-  float fbm3(vec3 p) {
-    float v = 0.54 * vnoise(p);
-    p = p * 2.06 + vec3(11.3, -7.1, 4.9);
-    v += 0.30 * vnoise(p);
-    p = p * 2.04 + vec3(-5.7, 9.4, -3.2);
-    v += 0.16 * vnoise(p);
-    return v;
+  const tex = new THREE.DataTexture(cachedSkyBytes, width, height, THREE.RGBAFormat);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+const TRIPLANAR_LUT_GLSL = `
+  vec4 sampleTriplanar(sampler2D tex, vec3 p, vec3 n, float scale, vec2 drift) {
+    vec3 w = pow(abs(n), vec3(4.0));
+    w /= max(0.0001, w.x + w.y + w.z);
+    vec4 tx = texture2D(tex, p.yz * scale + drift);
+    vec4 ty = texture2D(tex, p.zx * scale - drift.yx);
+    vec4 tz = texture2D(tex, p.xy * scale + drift * vec2(0.7, -0.8));
+    return tx * w.x + ty * w.y + tz * w.z;
   }
 `;
 
@@ -48,20 +188,24 @@ export interface GenesisStarUniforms {
   uAccentColor: THREE.IUniform<THREE.Color>;
   uMotion: THREE.IUniform<number>;
   uImpactFlash: THREE.IUniform<number>;
+  uNoiseTex: THREE.IUniform<THREE.Texture>;
 }
 
-export function createGenesisStarMaterial(accentHex: number): THREE.ShaderMaterial {
+export function createGenesisStarMaterial(
+  accentHex: number,
+  noiseTex: THREE.Texture,
+): THREE.ShaderMaterial {
   const uniforms: GenesisStarUniforms = {
     uTime: { value: 0 },
     uAccentColor: { value: new THREE.Color(accentHex) },
     uMotion: { value: 1.0 },
     uImpactFlash: { value: 0.0 },
+    uNoiseTex: { value: noiseTex },
   };
 
   return new THREE.ShaderMaterial({
     uniforms,
     vertexShader: `
-      ${FAST_NOISE_3D_GLSL}
       uniform float uTime;
       uniform float uMotion;
       uniform float uImpactFlash;
@@ -69,13 +213,15 @@ export function createGenesisStarMaterial(accentHex: number): THREE.ShaderMateri
       varying vec3 vNormal;
       varying vec3 vViewDir;
       varying vec3 vUnitPos;
-      varying float vBoil;
+      varying float vSwell;
 
       void main() {
         vec3 unitPos = normalize(position);
-        float t = uTime * 0.42 * uMotion;
-        float boil = fbm2(unitPos * 5.2 + vec3(t, -t * 0.68, t * 0.54));
-        float disp = ((boil - 0.5) * 0.044 + uImpactFlash * 0.008) * uMotion;
+        float t = uTime * 0.85 * uMotion;
+        float w1 = sin(unitPos.x * 7.0 + t) * cos(unitPos.y * 6.5 - t * 0.8) * sin(unitPos.z * 7.5 + t * 0.6);
+        float w2 = cos(unitPos.x * 13.0 - t * 1.2 + unitPos.z * 11.0) * 0.45;
+        float swell = w1 * 0.65 + w2 * 0.35;
+        float disp = (swell * 0.026 + uImpactFlash * 0.008) * uMotion;
 
         vec3 displaced = position + normal * disp;
         vec4 mvPos = modelViewMatrix * vec4(displaced, 1.0);
@@ -83,77 +229,173 @@ export function createGenesisStarMaterial(accentHex: number): THREE.ShaderMateri
         vNormal = normalize(normalMatrix * normal);
         vViewDir = normalize(-mvPos.xyz);
         vUnitPos = unitPos;
-        vBoil = boil;
+        vSwell = swell;
 
         gl_Position = projectionMatrix * mvPos;
       }
     `,
     fragmentShader: `
-      ${FAST_NOISE_3D_GLSL}
+      ${TRIPLANAR_LUT_GLSL}
       uniform float uTime;
       uniform vec3 uAccentColor;
       uniform float uMotion;
       uniform float uImpactFlash;
+      uniform sampler2D uNoiseTex;
 
       varying vec3 vNormal;
       varying vec3 vViewDir;
       varying vec3 vUnitPos;
-      varying float vBoil;
+      varying float vSwell;
 
       void main() {
-        float t = uTime * 0.48 * uMotion;
+        float t = uTime * 0.042 * uMotion;
+        vec3 nPos = normalize(vUnitPos);
 
-        vec3 flow = vec3(
-          vnoise(vUnitPos * 4.4 + vec3(t, 0.0, -t * 0.6)) - 0.5,
-          vnoise(vUnitPos * 4.4 + vec3(-t * 0.5, t * 0.72, 3.7)) - 0.5,
-          vnoise(vUnitPos * 4.4 + vec3(2.9, -t * 0.42, t * 0.8)) - 0.5
-        );
+        vec4 macro = sampleTriplanar(uNoiseTex, nPos, nPos, 0.58, vec2(t, -t * 0.68));
+        vec3 warp = vec3(macro.r - 0.5, macro.g - 0.5, macro.a - 0.5) * 0.28;
+        vec3 p = normalize(nPos + warp);
 
-        vec3 p = vUnitPos + flow * 0.22;
+        vec4 boilA = sampleTriplanar(uNoiseTex, p, nPos, 1.42, vec2(-t * 1.45, t * 1.12));
+        vec4 boilB = sampleTriplanar(uNoiseTex, p, nPos, 2.75, vec2(t * 2.1, t * 1.65));
 
-        float granA = 1.0 - abs(vnoise(p * 16.0 + vec3(t * 0.85, -t * 0.55, t * 0.4)) * 2.0 - 1.0);
-        float granB = 1.0 - abs(vnoise(p * 29.0 - vec3(t * 0.65, t * 0.95, -t * 0.5)) * 2.0 - 1.0);
-        float granulation = pow(granA, 1.45) * 0.64 + pow(granB, 1.35) * 0.36;
+        float convection = macro.r * 0.42 + boilA.r * 0.58;
+        float filaments = pow(boilA.g * 0.65 + boilB.g * 0.35, 1.35);
+        float fineCells = boilB.a;
 
-        float superGranule = fbm2(p * 6.2 - vec3(t * 0.32));
-        float flareField = fbm2(p * 8.4 + flow * 1.4 + vec3(0.0, t * 0.9, -t * 0.7));
-        float activeFaculae = smoothstep(0.66, 0.90, flareField);
-        float plasmaFilaments = pow(1.0 - abs(vnoise(p * 11.5 - flow * 1.8 - t * 0.7) * 2.0 - 1.0), 4.2);
+        float sunspotMask = smoothstep(0.26, 0.10, macro.r * 0.72 + boilA.r * 0.28);
+        float activeFlare = smoothstep(0.73, 0.94, macro.g * 0.58 + boilB.g * 0.42);
 
-        float ndv = max(dot(normalize(vNormal), normalize(vViewDir)), 0.0);
-        float limbDarkening = mix(0.56, 1.0, pow(ndv, 0.44));
-        float chromoEdge = pow(1.0 - ndv, 2.8);
-        float spicules = vnoise(vUnitPos * 24.0 + vec3(0.0, uTime * 1.6 * uMotion, uTime * 1.1 * uMotion));
-
-        float temp = clamp(
-          0.34 +
-          superGranule * 0.26 +
-          granulation * 0.38 +
-          (vBoil - 0.5) * 0.14 +
-          activeFaculae * 0.32 +
-          plasmaFilaments * 0.20,
+        float heat = clamp(
+          (convection - 0.14) * 0.78 +
+          filaments * 0.34 +
+          (fineCells - 0.42) * 0.24 +
+          vSwell * 0.08 +
+          activeFlare * 0.38 -
+          sunspotMask * 0.46,
           0.0,
           1.0
         );
 
-        vec3 plasmaDeep = mix(vec3(0.76, 0.16, 0.014), uAccentColor * 0.78, 0.16);
-        vec3 plasmaFire = mix(vec3(1.06, 0.44, 0.04), uAccentColor + vec3(0.14, 0.04, 0.0), 0.18);
-        vec3 photosphereGold = vec3(1.26, 0.80, 0.22);
-        vec3 incandWhite = vec3(1.56, 1.34, 0.90);
+        float ndv = max(dot(normalize(vNormal), normalize(vViewDir)), 0.0);
+        float limbDarkening = mix(0.36, 1.0, pow(ndv, 0.56));
+        float chromoRim = pow(1.0 - ndv, 2.6);
 
-        vec3 color = mix(plasmaDeep, plasmaFire, smoothstep(0.16, 0.46, temp));
-        color = mix(color, photosphereGold, smoothstep(0.42, 0.72, temp));
-        color = mix(color, incandWhite, smoothstep(0.70, 0.96, temp));
+        vec3 umbra = vec3(0.14, 0.016, 0.002);
+        vec3 deepCrimson = mix(vec3(0.64, 0.09, 0.006), uAccentColor * 0.55, 0.12);
+        vec3 fieryOrange = mix(vec3(1.04, 0.30, 0.018), uAccentColor * 0.95, 0.14);
+        vec3 solarGold = vec3(1.28, 0.68, 0.10);
+        vec3 whiteHot = vec3(1.72, 1.38, 0.78);
+
+        vec3 color = mix(umbra, deepCrimson, smoothstep(0.04, 0.26, heat));
+        color = mix(color, fieryOrange, smoothstep(0.22, 0.54, heat));
+        color = mix(color, solarGold, smoothstep(0.50, 0.80, heat));
+        color = mix(color, whiteHot, smoothstep(0.80, 0.98, heat));
 
         color *= limbDarkening;
-        color += vec3(1.42, 0.96, 0.42) * activeFaculae * 0.28;
-        color += vec3(1.36, 0.72, 0.18) * plasmaFilaments * 0.24;
+        color += vec3(1.45, 0.64, 0.08) * activeFlare * 0.34;
 
-        vec3 rimFlame = mix(vec3(1.18, 0.36, 0.05), uAccentColor * 1.2, 0.24);
-        color += rimFlame * chromoEdge * (0.95 + spicules * 0.65 + uImpactFlash * 0.55);
-        color += vec3(0.32, 0.20, 0.08) * uImpactFlash * (0.45 + chromoEdge);
+        vec3 rimFire = mix(vec3(1.24, 0.32, 0.03), uAccentColor * 1.15, 0.20);
+        color += rimFire * chromoRim * (1.05 + boilB.g * 0.55 + uImpactFlash * 0.65);
+        color += vec3(0.34, 0.16, 0.04) * uImpactFlash * (0.4 + chromoRim);
 
         gl_FragColor = vec4(color, 1.0);
+      }
+    `,
+  });
+}
+
+export interface ChromosphereShellUniforms {
+  [uniform: string]: THREE.IUniform<unknown>;
+  uTime: THREE.IUniform<number>;
+  uAccentColor: THREE.IUniform<THREE.Color>;
+  uMotion: THREE.IUniform<number>;
+  uImpactFlash: THREE.IUniform<number>;
+  uNoiseTex: THREE.IUniform<THREE.Texture>;
+}
+
+export function createChromosphereShellMaterial(
+  accentHex: number,
+  noiseTex: THREE.Texture,
+): THREE.ShaderMaterial {
+  const uniforms: ChromosphereShellUniforms = {
+    uTime: { value: 0 },
+    uAccentColor: { value: new THREE.Color(accentHex) },
+    uMotion: { value: 1.0 },
+    uImpactFlash: { value: 0.0 },
+    uNoiseTex: { value: noiseTex },
+  };
+
+  return new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.FrontSide,
+    vertexShader: `
+      uniform float uTime;
+      uniform float uMotion;
+
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      varying vec3 vUnitPos;
+
+      void main() {
+        vec3 unitPos = normalize(position);
+        float t = uTime * 1.35 * uMotion;
+        float surgeA = sin(unitPos.x * 9.0 + t) * cos(unitPos.y * 8.0 - t * 0.9) * sin(unitPos.z * 9.5 + t * 0.7);
+        float surgeB = sin((unitPos.x - unitPos.y) * 16.0 - t * 1.6) * cos(unitPos.z * 14.0 + t * 1.2);
+        float bulge = (surgeA * 0.068 + surgeB * 0.036) * uMotion;
+
+        vec3 displaced = position + normal * bulge;
+        vec4 mvPos = modelViewMatrix * vec4(displaced, 1.0);
+
+        vNormal = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mvPos.xyz);
+        vUnitPos = unitPos;
+
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: `
+      ${TRIPLANAR_LUT_GLSL}
+      uniform float uTime;
+      uniform vec3 uAccentColor;
+      uniform float uMotion;
+      uniform float uImpactFlash;
+      uniform sampler2D uNoiseTex;
+
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      varying vec3 vUnitPos;
+
+      void main() {
+        float ndv = max(dot(normalize(vNormal), normalize(vViewDir)), 0.0);
+        if (ndv > 0.64) discard;
+
+        vec3 nPos = normalize(vUnitPos);
+        float t = uTime * 0.09 * uMotion;
+
+        vec4 flameA = sampleTriplanar(uNoiseTex, nPos, nPos, 1.35, vec2(t * 1.3, -t * 1.65));
+        vec4 flameB = sampleTriplanar(uNoiseTex, nPos, nPos, 2.8, vec2(-t * 2.1, t * 1.9));
+
+        float plasma = flameA.g * 0.56 + flameB.g * 0.30 + flameA.r * 0.14;
+        float limbFactor = 1.0 - smoothstep(0.0, 0.58, ndv);
+        float outerErode = smoothstep(0.02, 0.20, ndv);
+
+        float tongueThreshold = mix(0.24, 0.72, pow(1.0 - ndv / 0.58, 1.35));
+        float tongues = smoothstep(tongueThreshold - 0.14, tongueThreshold + 0.22, plasma);
+        float spiculeTips = pow(flameB.g, 2.4) * smoothstep(0.04, 0.34, ndv) * 0.55;
+
+        float intensity = (tongues * 0.92 + spiculeTips) * limbFactor * outerErode;
+        if (intensity < 0.01) discard;
+
+        vec3 outerFlame = mix(vec3(1.12, 0.24, 0.02), uAccentColor * 0.95, 0.20);
+        vec3 hotBase = vec3(1.48, 0.84, 0.22);
+        vec3 col = mix(outerFlame, hotBase, clamp(ndv * 1.65 + flameB.a * 0.25, 0.0, 1.0));
+
+        float alpha = clamp(intensity * (0.95 + uImpactFlash * 0.45), 0.0, 0.92);
+        gl_FragColor = vec4(col * 1.12, alpha);
       }
     `,
   });
@@ -164,26 +406,37 @@ export interface SolarFlareUniforms {
   uTime: THREE.IUniform<number>;
   uColor: THREE.IUniform<THREE.Color>;
   uPhase: THREE.IUniform<number>;
+  uSpeed: THREE.IUniform<number>;
   uIntensity: THREE.IUniform<number>;
+  uNoiseTex: THREE.IUniform<THREE.Texture>;
 }
 
-export function createSolarFlareMaterial(colorHex: number, phase: number): THREE.ShaderMaterial {
+export function createSolarFlareMaterial(
+  colorHex: number,
+  phase: number,
+  speed: number,
+  noiseTex: THREE.Texture,
+): THREE.ShaderMaterial {
   const uniforms: SolarFlareUniforms = {
     uTime: { value: 0 },
     uColor: { value: new THREE.Color(colorHex) },
     uPhase: { value: phase },
+    uSpeed: { value: speed },
     uIntensity: { value: 1.0 },
+    uNoiseTex: { value: noiseTex },
   };
 
   return new THREE.ShaderMaterial({
     uniforms,
     transparent: true,
+    depthTest: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
     vertexShader: `
       uniform float uTime;
       uniform float uPhase;
+      uniform float uSpeed;
       varying vec2 vUv;
       varying vec3 vNormal;
       varying vec3 vViewDir;
@@ -191,10 +444,10 @@ export function createSolarFlareMaterial(colorHex: number, phase: number): THREE
       void main() {
         vUv = uv;
         float arch = sin(uv.x * 3.1415926);
-        float swell = 0.5 + 0.5 * sin(uTime * 0.42 + uPhase);
-        float flutterA = sin(uTime * 1.65 + uPhase + uv.x * 10.0) * 0.05;
-        float flutterB = cos(uTime * 2.35 - uPhase * 1.4 + uv.x * 18.0) * 0.022;
-        vec3 pos = position + normal * ((flutterA + flutterB) * arch * (0.65 + 0.55 * swell));
+        float cycle = 0.5 + 0.5 * sin(uTime * uSpeed + uPhase);
+        float swayA = sin(uTime * 1.45 + uPhase + uv.x * 9.5) * 0.068;
+        float swayB = cos(uTime * 2.2 - uPhase * 1.3 + uv.x * 16.0) * 0.032;
+        vec3 pos = position + normal * ((swayA + swayB) * arch * (0.45 + 0.75 * cycle));
         vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
         vNormal = normalize(normalMatrix * normal);
         vViewDir = normalize(-mvPos.xyz);
@@ -205,30 +458,38 @@ export function createSolarFlareMaterial(colorHex: number, phase: number): THREE
       uniform float uTime;
       uniform vec3 uColor;
       uniform float uPhase;
+      uniform float uSpeed;
       uniform float uIntensity;
+      uniform sampler2D uNoiseTex;
+
       varying vec2 vUv;
       varying vec3 vNormal;
       varying vec3 vViewDir;
 
       void main() {
-        float cycle = sin(uTime * 0.42 + uPhase);
-        float eruption = smoothstep(-0.24, 0.86, cycle);
+        float cycle = sin(uTime * uSpeed + uPhase);
+        float eruption = smoothstep(0.06, 0.88, cycle);
         if (eruption < 0.01) discard;
 
-        float ribbonA = sin(vUv.x * 18.0 - uTime * 3.8 + uPhase + sin(vUv.y * 6.28318) * 1.4) * 0.5 + 0.5;
-        float ribbonB = cos(vUv.x * 34.0 + uTime * 2.7 - uPhase * 1.7 + vUv.y * 12.566) * 0.5 + 0.5;
-        float wisps = pow(ribbonA * 0.62 + ribbonB * 0.38, 1.45);
+        vec2 flowA = vec2(vUv.x * 2.4 - uTime * 0.34 + uPhase * 0.17, vUv.y * 1.4);
+        vec2 flowB = vec2(vUv.x * 4.8 + uTime * 0.22, vUv.y * 2.6 - uTime * 0.18);
+        vec4 nA = texture2D(uNoiseTex, flowA);
+        vec4 nB = texture2D(uNoiseTex, flowB);
 
-        float endsFade = smoothstep(0.0, 0.22, vUv.x) * (1.0 - smoothstep(0.78, 1.0, vUv.x));
-        float crossFade = pow(sin(vUv.y * 3.1415926), 2.2);
-        float viewSoft = pow(abs(dot(normalize(vNormal), normalize(vViewDir))), 0.68);
+        float plasmaStrands = pow(nA.g * 0.62 + nB.g * 0.38, 1.55);
+        float breakup = smoothstep(0.18, 0.84, nA.r * 0.55 + nB.a * 0.45 + eruption * 0.32 - 0.16);
 
-        vec3 outerPlasma = mix(vec3(1.08, 0.28, 0.03), uColor * 0.92, 0.22);
-        vec3 innerFlame = vec3(1.52, 1.02, 0.40);
-        vec3 col = mix(outerPlasma, innerFlame, smoothstep(0.35, 0.92, wisps * crossFade));
+        float endsFade = smoothstep(0.0, 0.26, vUv.x) * (1.0 - smoothstep(0.74, 1.0, vUv.x));
+        float crossFade = pow(sin(vUv.y * 3.1415926), 2.7);
+        float viewSoft = pow(abs(dot(normalize(vNormal), normalize(vViewDir))), 0.75);
 
-        float alpha = endsFade * crossFade * viewSoft * (0.20 + 0.80 * wisps) * eruption * 0.84 * uIntensity;
-        gl_FragColor = vec4(col * 1.18, clamp(alpha, 0.0, 0.88));
+        vec3 outerPlasma = mix(vec3(1.06, 0.24, 0.02), uColor * 0.88, 0.20);
+        vec3 innerFlame = vec3(1.52, 0.96, 0.34);
+        vec3 col = mix(outerPlasma, innerFlame, smoothstep(0.32, 0.88, plasmaStrands * crossFade));
+
+        float alpha = endsFade * crossFade * viewSoft * breakup * (0.24 + 0.76 * plasmaStrands) * eruption * 0.78 * uIntensity;
+        if (alpha < 0.008) discard;
+        gl_FragColor = vec4(col * 1.15, clamp(alpha, 0.0, 0.86));
       }
     `,
   });
@@ -239,18 +500,24 @@ export interface StarCoronaUniforms {
   uTime: THREE.IUniform<number>;
   uAccentColor: THREE.IUniform<THREE.Color>;
   uImpactFlash: THREE.IUniform<number>;
+  uNoiseTex: THREE.IUniform<THREE.Texture>;
 }
 
-export function createStarCoronaMaterial(accentHex: number): THREE.ShaderMaterial {
+export function createStarCoronaMaterial(
+  accentHex: number,
+  noiseTex: THREE.Texture,
+): THREE.ShaderMaterial {
   const uniforms: StarCoronaUniforms = {
     uTime: { value: 0 },
     uAccentColor: { value: new THREE.Color(accentHex) },
     uImpactFlash: { value: 0.0 },
+    uNoiseTex: { value: noiseTex },
   };
 
   return new THREE.ShaderMaterial({
     uniforms,
     transparent: true,
+    depthTest: true,
     depthWrite: false,
     side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending,
@@ -265,6 +532,7 @@ export function createStarCoronaMaterial(accentHex: number): THREE.ShaderMateria
       uniform float uTime;
       uniform vec3 uAccentColor;
       uniform float uImpactFlash;
+      uniform sampler2D uNoiseTex;
       varying vec2 vUv;
 
       void main() {
@@ -273,29 +541,29 @@ export function createStarCoronaMaterial(accentHex: number): THREE.ShaderMateria
         if (r >= 1.0) discard;
 
         float angle = atan(p.y, p.x);
+        float uAngle = angle / 6.2831853 + 0.5;
 
-        float waveA = sin(angle * 5.0 + uTime * 0.28 + r * 4.2) * 0.5 + 0.5;
-        float waveB = cos(angle * 11.0 - uTime * 0.22 - r * 5.8 + waveA * 1.5) * 0.5 + 0.5;
-        float waveC = sin(angle * 17.0 + uTime * 0.36 - r * 8.0) * 0.5 + 0.5;
-        float streamers = pow(waveA * 0.46 + waveB * 0.34 + waveC * 0.20, 1.45);
+        vec4 plumeA = texture2D(uNoiseTex, vec2(uAngle * 2.0 + uTime * 0.012, r * 0.52 - uTime * 0.068));
+        vec4 plumeB = texture2D(uNoiseTex, vec2(uAngle * 3.0 - uTime * 0.018, r * 0.85 - uTime * 0.095));
+        float haze = plumeA.r * 0.58 + plumeB.r * 0.42;
+        float wisps = pow(plumeA.g * 0.55 + plumeB.g * 0.45, 1.4);
 
-        float plume = pow(max(0.0, sin(angle * 3.0 + uTime * 0.16 + waveB * 1.8)), 3.0) * 0.48;
-        plume += pow(max(0.0, cos(angle * 7.0 - uTime * 0.24 - waveA * 1.6)), 4.0) * 0.34;
+        float breathing = 0.72 + 0.28 * sin(uTime * 0.48 + plumeA.r * 6.28318);
 
-        float chromo = exp(-pow(max(0.0, r - 0.24) * 9.2, 2.0)) * 0.72;
-        float innerGlow = exp(-r * r * 12.8) * (0.44 + 0.46 * streamers);
-        float outerPlumes = exp(-r * r * 5.4) * (streamers * 0.28 + plume * 0.22);
-        float softScatter = exp(-r * r * 2.7) * 0.075;
+        float chromoHalo = exp(-pow(max(0.0, r - 0.42) * 6.4, 2.0)) * (0.48 + 0.34 * wisps);
+        float innerMist = exp(-r * r * 7.8) * (0.34 + 0.36 * haze);
+        float outerPlumes = exp(-r * r * 4.4) * (wisps * haze * 0.42) * breathing;
 
-        float edgeFade = smoothstep(1.0, 0.24, r);
+        float edgeFade = smoothstep(1.0, 0.34, r);
         edgeFade = edgeFade * edgeFade * edgeFade;
 
-        vec3 deepCrimson = mix(vec3(0.98, 0.28, 0.04), uAccentColor * 0.84, 0.22);
-        vec3 warmGold = vec3(1.24, 0.74, 0.22);
-        vec3 col = mix(deepCrimson, warmGold, clamp(exp(-r * r * 11.0) + streamers * 0.18, 0.0, 1.0));
+        vec3 deepFire = mix(vec3(0.96, 0.24, 0.03), uAccentColor * 0.82, 0.20);
+        vec3 warmAmber = vec3(1.18, 0.64, 0.16);
+        vec3 col = mix(deepFire, warmAmber, clamp(exp(-r * r * 6.8) + wisps * 0.20, 0.0, 1.0));
 
-        float alpha = (chromo + innerGlow + outerPlumes + softScatter) * edgeFade * (1.0 + uImpactFlash * 0.32);
-        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.88));
+        float alpha = (chromoHalo + innerMist + outerPlumes) * edgeFade * (1.0 + uImpactFlash * 0.35);
+        if (alpha < 0.004) discard;
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.82));
       }
     `,
   });
@@ -305,12 +573,17 @@ export interface DeepSpaceUniforms {
   [uniform: string]: THREE.IUniform<unknown>;
   uTime: THREE.IUniform<number>;
   uAccentColor: THREE.IUniform<THREE.Color>;
+  uSkyTex: THREE.IUniform<THREE.Texture>;
 }
 
-export function createDeepSpaceNebulaMaterial(accentHex: number): THREE.ShaderMaterial {
+export function createDeepSpaceNebulaMaterial(
+  accentHex: number,
+  skyTex: THREE.Texture,
+): THREE.ShaderMaterial {
   const uniforms: DeepSpaceUniforms = {
     uTime: { value: 0 },
     uAccentColor: { value: new THREE.Color(accentHex) },
+    uSkyTex: { value: skyTex },
   };
 
   return new THREE.ShaderMaterial({
@@ -325,31 +598,18 @@ export function createDeepSpaceNebulaMaterial(accentHex: number): THREE.ShaderMa
       }
     `,
     fragmentShader: `
-      ${FAST_NOISE_3D_GLSL}
       uniform float uTime;
       uniform vec3 uAccentColor;
+      uniform sampler2D uSkyTex;
       varying vec3 vDir;
 
       void main() {
-        vec3 abyss = vec3(0.006, 0.010, 0.022);
-        vec3 deepIndigo = vec3(0.024, 0.042, 0.084);
+        vec3 d = normalize(vDir);
+        float u = fract(atan(d.z, d.x) / 6.2831853 + 0.5 + uTime * 0.00045);
+        float v = acos(clamp(d.y, -1.0, 1.0)) / 3.1415926;
 
-        float tilt = vDir.y + vDir.x * 0.32 - vDir.z * 0.16;
-        float milkyBand = exp(-abs(tilt) * 3.0);
-        float coreBand = exp(-abs(tilt + 0.03) * 7.8);
-
-        float n1 = fbm2(vDir * 3.4 + vec3(uTime * 0.005, 0.0, -uTime * 0.004));
-        float n2 = vnoise(vDir * 7.8 - vec3(uTime * 0.003, uTime * 0.005, 1.8));
-        float dustRift = smoothstep(0.46, 0.78, fbm2(vDir * 5.8 + vec3(3.1, -1.4, 2.2)));
-
-        vec3 nebulaSapphire = vec3(0.065, 0.168, 0.38);
-        vec3 nebulaCyan = vec3(0.046, 0.21, 0.30);
-        vec3 nebulaWarm = mix(vec3(0.36, 0.17, 0.075), uAccentColor * 0.42, 0.42);
-
-        vec3 color = mix(abyss, deepIndigo, milkyBand * 0.80);
-        color += mix(nebulaSapphire, nebulaCyan, n2) * smoothstep(0.34, 0.82, n1 * 0.68 + n2 * 0.32) * milkyBand * 0.44;
-        color += nebulaWarm * smoothstep(0.42, 0.86, n1 * n2 * 1.45) * coreBand * 0.42;
-        color *= 1.0 - dustRift * coreBand * 0.54;
+        vec4 sky = texture2D(uSkyTex, vec2(u, v));
+        vec3 color = sky.rgb + uAccentColor * sky.a * 0.16;
 
         gl_FragColor = vec4(color, 1.0);
       }
@@ -395,8 +655,8 @@ export function createStarfieldMaterial(): THREE.ShaderMaterial {
         float waveC = sin(uTime * (aSpeed * 0.42) + aPhase * 2.1) * 0.5 + 0.5;
         float scint = waveA * 0.56 + waveB * 0.28 + waveC * 0.16;
 
-        vTwinkle = 0.32 + 0.68 * scint;
-        vChromaShift = (waveA - waveB) * 0.18;
+        vTwinkle = 0.34 + 0.66 * scint;
+        vChromaShift = (waveA - waveB) * 0.16;
         vHero = smoothstep(2.9, 5.4, aSize);
 
         vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
@@ -537,11 +797,11 @@ export function createAccretionCloudMaterial(): THREE.ShaderMaterial {
         }
 
         vColor = mix(aColor, vec3(1.0, 0.82, 0.44), repelGlow * 0.55);
-        vAlpha = (0.40 + repelGlow * 0.32) * shimmer;
+        vAlpha = (0.38 + repelGlow * 0.32) * shimmer;
 
         vec4 mvPos = viewMatrix * vec4(p, 1.0);
         float camDist = max(1.6, -mvPos.z);
-        gl_PointSize = clamp(aSize * uPixelRatio * (110.0 / camDist) * (1.0 + repelGlow * 0.25), 1.2, 11.0);
+        gl_PointSize = clamp(aSize * uPixelRatio * (108.0 / camDist) * (1.0 + repelGlow * 0.25), 1.2, 10.5);
         gl_Position = projectionMatrix * mvPos;
       }
     `,
@@ -554,7 +814,7 @@ export function createAccretionCloudMaterial(): THREE.ShaderMaterial {
         float d = length(uv);
         if (d > 0.5) discard;
         float core = exp(-d * d * 36.0);
-        float emberHalo = exp(-d * d * 13.0) * 0.32;
+        float emberHalo = exp(-d * d * 13.0) * 0.30;
         gl_FragColor = vec4(vColor * (0.95 + core * 0.45), (core + emberHalo) * vAlpha);
       }
     `,
@@ -564,11 +824,16 @@ export function createAccretionCloudMaterial(): THREE.ShaderMaterial {
 export interface AsteroidUniforms {
   [uniform: string]: THREE.IUniform<unknown>;
   uSunColor: THREE.IUniform<THREE.Color>;
+  uNoiseTex: THREE.IUniform<THREE.Texture>;
 }
 
-export function createAsteroidMaterial(sunColorHex: number): THREE.ShaderMaterial {
+export function createAsteroidMaterial(
+  sunColorHex: number,
+  noiseTex: THREE.Texture,
+): THREE.ShaderMaterial {
   const uniforms: AsteroidUniforms = {
     uSunColor: { value: new THREE.Color(sunColorHex) },
+    uNoiseTex: { value: noiseTex },
   };
 
   return new THREE.ShaderMaterial({
@@ -581,6 +846,7 @@ export function createAsteroidMaterial(sunColorHex: number): THREE.ShaderMateria
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
       varying vec3 vLocalPos;
+      varying vec3 vLocalNormal;
       varying vec3 vInstColor;
       varying float vHeat;
       varying float vSeed;
@@ -590,6 +856,7 @@ export function createAsteroidMaterial(sunColorHex: number): THREE.ShaderMateria
         vHeat = aInstHeat;
         vSeed = aInstSeed;
         vLocalPos = position;
+        vLocalNormal = normalize(normal);
 
         mat4 instMat = mat4(1.0);
         #ifdef USE_INSTANCING
@@ -604,65 +871,76 @@ export function createAsteroidMaterial(sunColorHex: number): THREE.ShaderMateria
       }
     `,
     fragmentShader: `
-      ${FAST_NOISE_3D_GLSL}
+      ${TRIPLANAR_LUT_GLSL}
       uniform vec3 uSunColor;
+      uniform sampler2D uNoiseTex;
 
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
       varying vec3 vLocalPos;
+      varying vec3 vLocalNormal;
       varying vec3 vInstColor;
       varying float vHeat;
       varying float vSeed;
 
+      float rockHeight(vec3 p, vec3 n, vec2 seedShift) {
+        vec4 s = sampleTriplanar(uNoiseTex, p, n, 6.8, seedShift);
+        return s.b * 0.56 + s.r * 0.28 + s.a * 0.16;
+      }
+
       void main() {
-        vec3 sc = vLocalPos * 30.0 + vec3(vSeed * 7.3, vSeed * 13.1, -vSeed * 5.7);
-        float macro = vnoise(sc);
-        float mid = vnoise(sc * 2.4 + vec3(4.2, -3.1, 1.9));
-        float fine = vnoise(sc * 5.2 - vec3(1.7, 6.3, -2.8));
+        vec3 nLocal = normalize(vLocalNormal);
+        vec2 seedShift = vec2(fract(vSeed * 0.37), fract(vSeed * 0.71));
 
-        float craterPit = smoothstep(0.64, 0.86, macro);
-        float microPit = smoothstep(0.68, 0.90, mid);
-        float fissure = pow(1.0 - abs(vnoise(sc * 1.65 - vec3(2.4, 5.1, -1.2)) * 2.0 - 1.0), 4.0);
+        vec4 rockSample = sampleTriplanar(uNoiseTex, vLocalPos, nLocal, 6.8, seedShift);
+        float h0 = rockSample.b * 0.56 + rockSample.r * 0.28 + rockSample.a * 0.16;
 
-        vec3 bumpOffset = vec3(
-          (macro - 0.5) * 0.65 + (fine - 0.5) * 0.35,
-          (mid - 0.5) * 0.65 - (fine - 0.5) * 0.35,
-          (macro - mid) * 0.7
-        );
-        vec3 N = normalize(vWorldNormal + bumpOffset * 0.52);
+        float eps = 0.0045;
+        float hx = rockHeight(vLocalPos + vec3(eps, 0.0, 0.0), nLocal, seedShift);
+        float hy = rockHeight(vLocalPos + vec3(0.0, eps, 0.0), nLocal, seedShift);
+        float hz = rockHeight(vLocalPos + vec3(0.0, 0.0, eps), nLocal, seedShift);
+        vec3 grad = vec3(hx - h0, hy - h0, hz - h0) / eps;
+
+        vec3 N = normalize(vWorldNormal - grad * 0.024);
         vec3 L = normalize(-vWorldPos);
         vec3 V = normalize(cameraPosition - vWorldPos);
 
         float ndl = dot(N, L);
-        float sunLit = smoothstep(-0.12, 0.82, ndl);
+        float sunLit = smoothstep(-0.10, 0.78, ndl);
         float ndv = max(dot(N, V), 0.0);
 
         vec3 H = normalize(L + V);
-        float metalSpeck = pow(max(dot(N, H), 0.0), 46.0) * smoothstep(0.60, 0.90, fine) * sunLit;
+        float metalSpeck = pow(max(dot(N, H), 0.0), 42.0) * smoothstep(0.60, 0.90, rockSample.a) * sunLit;
 
-        vec3 obsidian = vec3(0.036, 0.040, 0.052);
-        vec3 basalt = vec3(0.145, 0.138, 0.132);
-        vec3 ironDust = vec3(0.25, 0.22, 0.19);
+        float craterAo = smoothstep(0.18, 0.64, rockSample.b);
+        float rimDust = smoothstep(0.62, 0.84, rockSample.b);
 
-        vec3 albedo = mix(obsidian, basalt, macro * 0.65 + mid * 0.35);
-        albedo = mix(albedo, ironDust, smoothstep(0.66, 0.92, fine) * 0.48);
-        albedo *= 1.0 - craterPit * 0.56 - microPit * 0.24;
+        vec3 darkBasalt = vec3(0.032, 0.036, 0.048);
+        vec3 slateRock = vec3(0.145, 0.140, 0.138);
+        vec3 regolithDust = vec3(0.27, 0.24, 0.21);
 
-        vec3 starBounce = vec3(0.014, 0.022, 0.040);
-        vec3 sunKey = mix(vec3(1.22, 0.90, 0.58), uSunColor * 1.24, 0.32);
+        vec3 albedo = mix(darkBasalt, slateRock, rockSample.r * 0.7 + rockSample.a * 0.3);
+        albedo = mix(albedo, regolithDust, rimDust * 0.55 + smoothstep(0.70, 0.94, rockSample.a) * 0.25);
+        albedo *= 0.42 + 0.58 * craterAo;
 
-        vec3 col = albedo * (starBounce + sunKey * sunLit * 1.38);
-        col += sunKey * metalSpeck * 0.62;
+        vec3 nightBounce = vec3(0.014, 0.024, 0.044);
+        vec3 sunKey = mix(vec3(1.26, 0.90, 0.56), uSunColor * 1.24, 0.30);
 
-        float solarRim = pow(1.0 - ndv, 3.8) * smoothstep(-0.22, 0.56, ndl);
-        col += mix(vec3(1.05, 0.68, 0.26), uSunColor, 0.38) * solarRim * 0.72;
+        vec3 col = albedo * (nightBounce + sunKey * sunLit * 1.48);
+        col += sunKey * metalSpeck * 0.68;
+
+        float solarRim = pow(1.0 - ndv, 3.6) * smoothstep(-0.22, 0.56, ndl);
+        col += mix(vec3(1.08, 0.66, 0.24), uSunColor, 0.36) * solarRim * 0.78;
+
+        float coldBackRim = pow(1.0 - ndv, 4.0) * smoothstep(0.25, -0.55, ndl);
+        col += vec3(0.08, 0.14, 0.26) * coldBackRim * 0.45;
 
         if (vHeat > 0.005) {
-          float stressVeins = smoothstep(0.22, 0.74, fissure) * vHeat;
-          float tidalRim = pow(1.0 - ndv, 2.3) * vHeat;
-          vec3 emberTint = mix(vInstColor, vec3(1.0, 0.96, 0.90), 0.35 * vHeat);
-          col = mix(col, albedo * 0.6 + emberTint * 0.32, vHeat * 0.45);
-          col += emberTint * (stressVeins * 1.85 + tidalRim * 1.05);
+          float stressVeins = pow(rockSample.g, 3.2) * vHeat;
+          float tidalRim = pow(1.0 - ndv, 2.2) * vHeat;
+          vec3 emberTint = mix(vInstColor, vec3(1.0, 0.95, 0.88), 0.35 * vHeat);
+          col = mix(col, albedo * 0.55 + emberTint * 0.32, vHeat * 0.45);
+          col += emberTint * (stressVeins * 2.1 + tidalRim * 1.05);
         }
 
         gl_FragColor = vec4(col, 1.0);
@@ -715,7 +993,7 @@ export function createBlackHoleDiskMaterial(
         vec2 p = (vUv - 0.5) * 2.0;
         float r = length(p);
 
-        float innerBound = mix(0.355, 0.585, uIsEinsteinRing);
+        float innerBound = mix(0.365, 0.585, uIsEinsteinRing);
         float outerBound = mix(1.0, 0.88, uIsEinsteinRing);
         if (r < innerBound || r > outerBound) discard;
 
@@ -739,8 +1017,8 @@ export function createBlackHoleDiskMaterial(
         float spiralA = sin(angle * 3.0 - r * 22.0 + uTime * 2.8) * 0.5 + 0.5;
         float spiralB = cos(angle * 6.0 - r * 34.0 + uTime * 3.6) * 0.5 + 0.5;
         float shearBands = sin(normR * 28.0 - uTime * 3.4) * 0.5 + 0.5;
-        float gap = 1.0 - exp(-pow((normR - 0.46) * 18.0, 2.0)) * 0.42;
-        float filaments = mix(0.24, 1.0, spiralA * 0.46 + spiralB * 0.32 + shearBands * 0.22) * gap;
+        float gap = 1.0 - exp(-pow((normR - 0.46) * 18.0, 2.0)) * 0.44;
+        float filaments = mix(0.22, 1.0, spiralA * 0.46 + spiralB * 0.32 + shearBands * 0.22) * gap;
 
         float doppler = 0.48 + 0.74 * (sin(angle + 0.9) * 0.5 + 0.5);
         float iscoRidge = exp(-pow((r - (innerBound + 0.028)) * 34.0, 2.0)) * 1.25;
@@ -811,19 +1089,23 @@ export interface ProtostarCoreUniforms {
   uTime: THREE.IUniform<number>;
   uColor: THREE.IUniform<THREE.Color>;
   uIntensity: THREE.IUniform<number>;
+  uNoiseTex: THREE.IUniform<THREE.Texture>;
 }
 
-export function createProtostarCoreMaterial(colorHex: number): THREE.ShaderMaterial {
+export function createProtostarCoreMaterial(
+  colorHex: number,
+  noiseTex: THREE.Texture,
+): THREE.ShaderMaterial {
   const uniforms: ProtostarCoreUniforms = {
     uTime: { value: 0 },
     uColor: { value: new THREE.Color(colorHex) },
     uIntensity: { value: 1.0 },
+    uNoiseTex: { value: noiseTex },
   };
 
   return new THREE.ShaderMaterial({
     uniforms,
     vertexShader: `
-      ${FAST_NOISE_3D_GLSL}
       uniform float uTime;
 
       varying vec3 vNormal;
@@ -832,8 +1114,8 @@ export function createProtostarCoreMaterial(colorHex: number): THREE.ShaderMater
 
       void main() {
         vec3 unitPos = normalize(position);
-        float pulse = fbm2(unitPos * 4.5 + vec3(uTime * 0.65, -uTime * 0.45, uTime * 0.5));
-        vec3 pos = position + normal * ((pulse - 0.5) * 0.055);
+        float pulse = sin(unitPos.x * 7.0 + uTime * 1.6) * cos(unitPos.y * 7.0 - uTime * 1.3) * 0.032;
+        vec3 pos = position + normal * pulse;
         vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
 
         vNormal = normalize(normalMatrix * normal);
@@ -844,19 +1126,20 @@ export function createProtostarCoreMaterial(colorHex: number): THREE.ShaderMater
       }
     `,
     fragmentShader: `
-      ${FAST_NOISE_3D_GLSL}
+      ${TRIPLANAR_LUT_GLSL}
       uniform float uTime;
       uniform vec3 uColor;
       uniform float uIntensity;
+      uniform sampler2D uNoiseTex;
 
       varying vec3 vNormal;
       varying vec3 vViewDir;
       varying vec3 vLocalPos;
 
       void main() {
-        float t = uTime * 0.72;
-        float plasma = fbm2(vLocalPos * 7.5 + vec3(t, -t * 0.6, t * 0.4));
-        float flare = 1.0 - abs(vnoise(vLocalPos * 14.0 - vec3(t * 0.9, t * 0.7, -t * 0.5)) * 2.0 - 1.0);
+        float t = uTime * 0.08;
+        vec3 nPos = normalize(vLocalPos);
+        vec4 sampleN = sampleTriplanar(uNoiseTex, nPos, nPos, 1.3, vec2(t, -t * 0.7));
         float ndv = max(dot(normalize(vNormal), normalize(vViewDir)), 0.0);
         float rim = pow(1.0 - ndv, 2.2);
 
@@ -864,8 +1147,8 @@ export function createProtostarCoreMaterial(colorHex: number): THREE.ShaderMater
         vec3 midTint = mix(uColor * 1.28, vec3(1.0, 0.96, 0.92), 0.34);
         vec3 outerShell = uColor * 1.05;
 
-        vec3 col = mix(outerShell, midTint, smoothstep(0.18, 0.68, plasma * 0.65 + flare * 0.35));
-        col = mix(col, coreWhite, pow(ndv, 1.25) * 0.85 + flare * 0.24);
+        vec3 col = mix(outerShell, midTint, smoothstep(0.18, 0.72, sampleN.r * 0.6 + sampleN.g * 0.4));
+        col = mix(col, coreWhite, pow(ndv, 1.25) * 0.84 + sampleN.g * 0.22);
         col += uColor * rim * (1.25 + 0.35 * sin(uTime * 2.6)) * uIntensity;
 
         gl_FragColor = vec4(col, 1.0);
