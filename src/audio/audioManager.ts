@@ -2,6 +2,9 @@ import type { SceneId } from '@/core/contracts/engine';
 import type { UiSoundKind } from '@/core/state/experienceBus';
 import { SCENE_AUDIO_TRACKS } from './audioCatalog';
 
+export type AudioPlaybackStatus = 'off' | 'awaiting-gesture' | 'playing';
+export type FrequencyBands = [number, number, number, number];
+
 export interface AudioTrackElement {
   src: string;
   loop: boolean;
@@ -29,8 +32,12 @@ export class AudioManager {
   private readonly audioFactory: AudioElementFactory | null;
   private readonly players = new Map<SceneId, AudioTrackElement>();
   private readonly failedScenes = new Set<SceneId>();
+  private readonly statusListeners = new Set<(status: AudioPlaybackStatus) => void>();
+  private readonly connectedSources = new WeakMap<AudioTrackElement, MediaElementAudioSourceNode>();
 
-  private sfxCtx: AudioContext | null = null;
+  private audioCtx: AudioContext | null = null;
+  private analyser: AnalyserNode | null = null;
+  private freqData: Uint8Array<ArrayBuffer> | null = null;
   private fadeTimerId: number | null = null;
   private operationId = 0;
   private pendingPlayScene: SceneId | null = null;
@@ -40,6 +47,8 @@ export class AudioManager {
   private examMuted = false;
   private pageHidden = false;
   private dimmedForReading = false;
+  private awaitingGesture = false;
+  private lastEmittedStatus: AudioPlaybackStatus = 'off';
   private volume = 0.4;
   private activeScene: SceneId = 'hub';
   private gestureBound = false;
@@ -63,6 +72,24 @@ export class AudioManager {
     );
   }
 
+  getPlaybackStatus(): AudioPlaybackStatus {
+    if (!this.isMusicAllowed()) return 'off';
+    const activePlayer = this.players.get(this.activeScene);
+    if (activePlayer && !activePlayer.paused && !this.failedScenes.has(this.activeScene)) {
+      return 'playing';
+    }
+    if (this.awaitingGesture) return 'awaiting-gesture';
+    return 'off';
+  }
+
+  subscribeStatus(listener: (status: AudioPlaybackStatus) => void): () => void {
+    this.statusListeners.add(listener);
+    listener(this.getPlaybackStatus());
+    return () => {
+      this.statusListeners.delete(listener);
+    };
+  }
+
   getActiveScene(): SceneId {
     return this.activeScene;
   }
@@ -79,6 +106,46 @@ export class AudioManager {
       }
     }
     return playing;
+  }
+
+  sampleFrequencyBands(out: FrequencyBands): boolean {
+    if (this.getPlaybackStatus() !== 'playing') {
+      out[0] = 0;
+      out[1] = 0;
+      out[2] = 0;
+      out[3] = 0;
+      return false;
+    }
+
+    if (!this.analyser || !this.freqData || !this.audioCtx || this.audioCtx.state !== 'running') {
+      return false;
+    }
+
+    this.analyser.getByteFrequencyData(this.freqData);
+    const data = this.freqData;
+    const len = data.length;
+    if (len < 16) return false;
+
+    const avgRange = (start: number, end: number): number => {
+      const safeEnd = Math.min(len, end);
+      let sum = 0;
+      let count = 0;
+      for (let i = start; i < safeEnd; i += 1) {
+        sum += data[i] ?? 0;
+        count += 1;
+      }
+      return count > 0 ? sum / (count * 255) : 0;
+    };
+
+    out[0] = Math.min(1, avgRange(0, 3) * 1.15);
+    out[1] = Math.min(1, avgRange(3, 7) * 1.32);
+    out[2] = Math.min(1, avgRange(7, 14) * 1.55);
+    out[3] = Math.min(1, avgRange(14, 24) * 1.9);
+    return true;
+  }
+
+  unlockFromUserGesture(): void {
+    this.onUserGesture();
   }
 
   setEnabled(enabled: boolean): void {
@@ -122,13 +189,13 @@ export class AudioManager {
     this.pageHidden = hidden;
     if (hidden) {
       this.stopAll();
-      if (this.sfxCtx && this.sfxCtx.state === 'running') {
-        void this.sfxCtx.suspend().catch(() => {});
+      if (this.audioCtx && this.audioCtx.state === 'running') {
+        void this.audioCtx.suspend().catch(() => {});
       }
       return;
     }
-    if (this.sfxCtx && this.sfxCtx.state === 'suspended' && this.isMusicAllowed()) {
-      void this.sfxCtx.resume().catch(() => {});
+    if (this.audioCtx && this.audioCtx.state === 'suspended' && this.isMusicAllowed()) {
+      void this.audioCtx.resume().catch(() => {});
     }
     void this.syncMusicPlayback();
   }
@@ -148,6 +215,7 @@ export class AudioManager {
   stopAll(): void {
     this.operationId += 1;
     this.pendingPlayScene = null;
+    this.awaitingGesture = false;
     this.clearFadeTimer();
 
     for (const player of this.players.values()) {
@@ -156,13 +224,14 @@ export class AudioManager {
         player.pause();
       }
     }
+    this.emitStatusIfChanged();
   }
 
   playUiTone(kind: UiSoundKind): void {
     if (!this.isMusicAllowed() || typeof window === 'undefined') return;
 
     try {
-      const ctx = this.ensureSfxContext();
+      const ctx = this.ensureAudioContext();
       if (!ctx || ctx.state !== 'running') return;
 
       const now = ctx.currentTime;
@@ -214,15 +283,35 @@ export class AudioManager {
     }
     this.players.clear();
     this.failedScenes.clear();
+    this.statusListeners.clear();
 
-    if (this.sfxCtx && this.sfxCtx.state !== 'closed') {
-      void this.sfxCtx.close().catch(() => {});
+    if (this.analyser) {
+      try {
+        this.analyser.disconnect();
+      } catch {
+        this.analyser = null;
+      }
+      this.analyser = null;
     }
-    this.sfxCtx = null;
+    this.freqData = null;
+
+    if (this.audioCtx && this.audioCtx.state !== 'closed') {
+      void this.audioCtx.close().catch(() => {});
+    }
+    this.audioCtx = null;
   }
 
-  private ensureSfxContext(): AudioContext | null {
-    if (this.sfxCtx) return this.sfxCtx;
+  private emitStatusIfChanged(): void {
+    const next = this.getPlaybackStatus();
+    if (next === this.lastEmittedStatus) return;
+    this.lastEmittedStatus = next;
+    for (const listener of this.statusListeners) {
+      listener(next);
+    }
+  }
+
+  private ensureAudioContext(): AudioContext | null {
+    if (this.audioCtx) return this.audioCtx;
     if (typeof window === 'undefined') return null;
 
     const win = window as unknown as {
@@ -232,8 +321,37 @@ export class AudioManager {
     const Ctor = win.AudioContext ?? win.webkitAudioContext;
     if (!Ctor) return null;
 
-    this.sfxCtx = new Ctor();
-    return this.sfxCtx;
+    const ctx = new Ctor();
+    this.audioCtx = ctx;
+
+    if (typeof ctx.createAnalyser === 'function') {
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 64;
+      analyser.smoothingTimeConstant = 0.76;
+      analyser.connect(ctx.destination);
+      this.analyser = analyser;
+      this.freqData = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+    }
+
+    return ctx;
+  }
+
+  private tryAttachAnalyser(player: AudioTrackElement | null): void {
+    if (!player || typeof HTMLMediaElement === 'undefined') return;
+    if (!(player instanceof HTMLMediaElement)) return;
+    if (this.connectedSources.has(player)) return;
+
+    const ctx = this.audioCtx;
+    if (!ctx || !this.analyser || ctx.state !== 'running') return;
+    if (typeof ctx.createMediaElementSource !== 'function') return;
+
+    try {
+      const source = ctx.createMediaElementSource(player);
+      source.connect(this.analyser);
+      this.connectedSources.set(player, source);
+    } catch {
+      return;
+    }
   }
 
   private ensurePlayer(sceneId: SceneId): AudioTrackElement | null {
@@ -251,6 +369,7 @@ export class AudioManager {
       player.volume = 0;
       player.pause();
       this.players.delete(sceneId);
+      this.emitStatusIfChanged();
     });
 
     this.players.set(sceneId, player);
@@ -282,6 +401,8 @@ export class AudioManager {
         if (this.pendingPlayScene === targetScene) {
           this.pendingPlayScene = null;
         }
+        this.awaitingGesture = true;
+        this.emitStatusIfChanged();
         return;
       }
 
@@ -292,13 +413,22 @@ export class AudioManager {
       if (!this.isMusicAllowed() || targetScene !== this.activeScene) {
         targetPlayer.volume = 0;
         targetPlayer.pause();
+        this.emitStatusIfChanged();
         return;
       }
 
+      this.awaitingGesture = false;
+      this.tryAttachAnalyser(targetPlayer);
+      this.emitStatusIfChanged();
       this.runCrossfade(opId);
       return;
     }
 
+    if (targetPlayer) {
+      this.awaitingGesture = false;
+      this.tryAttachAnalyser(targetPlayer);
+    }
+    this.emitStatusIfChanged();
     this.operationId += 1;
     this.runCrossfade(this.operationId);
   }
@@ -353,10 +483,18 @@ export class AudioManager {
 
   private readonly onUserGesture = (): void => {
     if (!this.isMusicAllowed()) return;
-    const ctx = this.ensureSfxContext();
+    const ctx = this.ensureAudioContext();
     if (ctx && ctx.state === 'suspended') {
-      void ctx.resume().catch(() => {});
+      void ctx
+        .resume()
+        .then(() => {
+          this.tryAttachAnalyser(this.players.get(this.activeScene) ?? null);
+        })
+        .catch(() => {});
+    } else if (ctx && ctx.state === 'running') {
+      this.tryAttachAnalyser(this.players.get(this.activeScene) ?? null);
     }
+
     const activePlayer = this.players.get(this.activeScene);
     if (!activePlayer || activePlayer.paused) {
       void this.syncMusicPlayback();
