@@ -310,7 +310,6 @@ export class HubScene implements SceneContract {
   private readonly singularitiesGroup = new THREE.Group();
 
   private noiseTex: THREE.DataTexture | null = null;
-  private skyTex: THREE.DataTexture | null = null;
   private nebulaMat: THREE.ShaderMaterial | null = null;
   private starMat: THREE.ShaderMaterial | null = null;
   private chromoMat: THREE.ShaderMaterial | null = null;
@@ -511,7 +510,6 @@ export class HubScene implements SceneContract {
       () => createNebulaSkyTexture(),
       (t) => t.dispose(),
     );
-    this.skyTex = skyTex;
 
     const skyGeo = this.registry.acquire(
       'genesis:skyGeo',
@@ -2270,7 +2268,6 @@ export class HubScene implements SceneContract {
     this.rootGroup.clear();
     this.registry.releaseOwner(`scene:${this.id}`);
     this.noiseTex = null;
-    this.skyTex = null;
     this.nebulaMat = null;
     this.starMat = null;
     this.chromoMat = null;
