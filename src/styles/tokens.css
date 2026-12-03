@@ -1,4 +1,5 @@
 :root {
+  --font-hero: 'Unbounded', 'Manrope', system-ui, -apple-system, 'Segoe UI', Arial, sans-serif;
   --font-display: 'Manrope', system-ui, -apple-system, 'Segoe UI', Arial, sans-serif;
   --font-sans: 'Golos Text', system-ui, -apple-system, 'Segoe UI', Arial, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
@@ -12,8 +13,9 @@
   --glass-bg: rgba(8, 13, 23, 0.4);
   --glass-bg-hover: rgba(12, 19, 33, 0.58);
   --glass-bg-subtle: rgba(7, 12, 21, 0.3);
-  --glass-header: rgba(6, 10, 18, 0.24);
-  --glass-header-scrolled: rgba(6, 10, 18, 0.66);
+  --glass-header: rgba(6, 10, 18, 0.22);
+  --glass-header-scrolled: rgba(6, 10, 18, 0.68);
+  --glass-dock: rgba(9, 15, 27, 0.48);
   --glass-border: rgba(242, 245, 250, 0.14);
   --glass-border-hover: rgba(242, 245, 250, 0.28);
   --glass-sheen: rgba(255, 255, 255, 0.1);
@@ -106,6 +108,7 @@
   --glass-bg-subtle: var(--surface-solid);
   --glass-header: var(--surface-solid);
   --glass-header-scrolled: var(--surface-solid);
+  --glass-dock: var(--surface-solid);
   --glass-blur: none;
   --glass-blur-soft: none;
   --bg-canvas: #0c111a;
@@ -124,6 +127,7 @@
   --glass-bg-subtle: #090c10;
   --glass-header: #000000;
   --glass-header-scrolled: #000000;
+  --glass-dock: #090c10;
   --glass-border: rgba(255, 255, 255, 0.55);
   --glass-border-hover: #ffffff;
   --glass-sheen: rgba(255, 255, 255, 0.28);
