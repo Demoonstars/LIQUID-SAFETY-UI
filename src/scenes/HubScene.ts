@@ -7,9 +7,10 @@ import type {
   SceneLifecycleState,
 } from '@/core/contracts/engine';
 import type { DirectionId } from '@/core/contracts/learning';
-import { createSoftParticleTexture } from '@/engine/ProceduralTextures';
 import type { ResourceRegistry } from '@/engine/ResourceRegistry';
 import {
+  createAccretionCloudMaterial,
+  createAsteroidMaterial,
   createBlackHoleDiskMaterial,
   createDeepSpaceNebulaMaterial,
   createGenesisStarMaterial,
@@ -23,7 +24,9 @@ import {
   createSolarWindMaterial,
   createStarCoronaMaterial,
   createStarfieldMaterial,
+  type AccretionCloudUniforms,
   type AccretionDiskUniforms,
+  type AsteroidUniforms,
   type DeepSpaceUniforms,
   type GenesisStarUniforms,
   type InfallParticleUniforms,
@@ -118,6 +121,44 @@ interface InfallParticle {
   burnOrigin: THREE.Vector3;
 }
 
+interface AsteroidItem {
+  angle: number;
+  radius: number;
+  orbitSpeed: number;
+  inclination: number;
+  yPhase: number;
+  baseScale: number;
+  scaleX: number;
+  scaleY: number;
+  scaleZ: number;
+  rotX: number;
+  rotY: number;
+  rotZ: number;
+  spinX: number;
+  spinY: number;
+  spinZ: number;
+  spawnScale: number;
+  repelX: number;
+  repelY: number;
+  repelZ: number;
+  posX: number;
+  posY: number;
+  posZ: number;
+  state: 'orbit' | 'siphoning' | 'returning';
+  siphonTargetId: DirectionId | null;
+  siphonProgress: number;
+  siphonDuration: number;
+  siphonSwirlSign: number;
+  siphonArcX: number;
+  siphonArcY: number;
+  siphonArcZ: number;
+  startX: number;
+  startY: number;
+  startZ: number;
+  returnProgress: number;
+  heat: number;
+}
+
 interface SolarWindParticle {
   dirX: number;
   dirY: number;
@@ -126,13 +167,6 @@ interface SolarWindParticle {
   speed: number;
   maxRadius: number;
   baseSize: number;
-}
-
-interface DebrisParticle {
-  angle: number;
-  radius: number;
-  speed: number;
-  yOffset: number;
 }
 
 interface SingularityInstance {
@@ -150,10 +184,25 @@ interface SingularityInstance {
   readonly planetAtmoMat: THREE.ShaderMaterial;
   readonly planetRingMat: THREE.ShaderMaterial;
   readonly morphPulseMat: THREE.ShaderMaterial;
-  readonly debrisPoints: THREE.Points;
-  readonly debrisList: DebrisParticle[];
-  readonly curve: THREE.QuadraticBezierCurve3;
   morph: number;
+}
+
+function createSculptedRockGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.IcosahedronGeometry(0.068, 1);
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i += 1) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const warp =
+      0.86 +
+      0.16 * Math.sin(x * 34.0 + y * 19.0) +
+      0.14 * Math.cos(y * 29.0 - z * 23.0) +
+      0.1 * Math.sin(z * 41.0 + x * 17.0);
+    pos.setXYZ(i, x * warp, y * warp * 0.88, z * warp);
+  }
+  geo.computeVertexNormals();
+  return geo;
 }
 
 export class HubScene implements SceneContract {
@@ -176,8 +225,12 @@ export class HubScene implements SceneContract {
 
   private starMesh: THREE.Mesh | null = null;
   private accretionCloud: THREE.Points | null = null;
-  private accBasePos: Float32Array | null = null;
-  private accOffsetPos: Float32Array | null = null;
+  private accretionMat: THREE.ShaderMaterial | null = null;
+  private asteroidMesh: THREE.InstancedMesh | null = null;
+  private asteroidMat: THREE.ShaderMaterial | null = null;
+  private asteroidColorAttr: THREE.InstancedBufferAttribute | null = null;
+  private asteroidHeatAttr: THREE.InstancedBufferAttribute | null = null;
+  private asteroidList: AsteroidItem[] = [];
   private infallPoints: THREE.Points | null = null;
   private infallMat: THREE.ShaderMaterial | null = null;
   private infallList: InfallParticle[] = [];
@@ -186,27 +239,25 @@ export class HubScene implements SceneContract {
   private solarWindList: SolarWindParticle[] = [];
   private starfield: THREE.Points | null = null;
   private starfieldMat: THREE.ShaderMaterial | null = null;
-  private cometStream: THREE.Points | null = null;
-  private cometStreamMat: THREE.PointsMaterial | null = null;
 
   private readonly singularities = new Map<DirectionId, SingularityInstance>();
   private completedDirections = new Set<DirectionId>();
 
   private readonly targetAccentColor = new THREE.Color(DIRECTION_COLORS.neutral);
   private readonly currentAccentColor = new THREE.Color(DIRECTION_COLORS.neutral);
-  private readonly hotDebrisColor = new THREE.Color(0xfff7e8);
+  private readonly neutralRockColor = new THREE.Color(0xd8b88a);
   private readonly tmpColor = new THREE.Color();
-  private readonly tmpVec = new THREE.Vector3();
-  private readonly tmpCamDir = new THREE.Vector3();
-  private readonly originVec = new THREE.Vector3(0, 0, 0);
-  private readonly cursorWorldPos = new THREE.Vector3();
-  private readonly cursorAccLocal = new THREE.Vector3();
-  private readonly cursorPlane = new THREE.Plane();
+  private readonly tmpPos = new THREE.Vector3();
+  private readonly tmpScale = new THREE.Vector3();
+  private readonly tmpEuler = new THREE.Euler();
+  private readonly tmpQuat = new THREE.Quaternion();
+  private readonly tmpMat4 = new THREE.Matrix4();
+  private readonly zAxis = new THREE.Vector3(0, 0, 1);
+
   private readonly pointerVec = new THREE.Vector2();
   private readonly raycaster = new THREE.Raycaster();
-  private readonly tmpInvMat = new THREE.Matrix4();
-  private readonly tmpQuat = new THREE.Quaternion();
-  private readonly zAxis = new THREE.Vector3(0, 0, 1);
+  private readonly smoothRayOrigin = new THREE.Vector3(0, 0, 10);
+  private readonly smoothRayDir = new THREE.Vector3(0, 0, -1);
 
   private highlightedDirection: DirectionId | null = null;
   private impactFlash = 0;
@@ -228,6 +279,7 @@ export class HubScene implements SceneContract {
   private pointerX = 0;
   private pointerY = 0;
   private pointerActive = false;
+  private pointerStrength = 0;
   private elapsedSec = 0;
   private motionMultiplier = 1;
   private currentDpr = 1;
@@ -328,6 +380,9 @@ export class HubScene implements SceneContract {
       this.dispose();
       return;
     }
+
+    this.rootGroup.clear();
+    this.starGroup.clear();
 
     const owner = `scene:${this.id}`;
 
@@ -464,7 +519,7 @@ export class HubScene implements SceneContract {
       owner,
       'geometry',
       6144,
-      () => new THREE.SphereGeometry(0.46, 28, 28),
+      () => new THREE.SphereGeometry(0.46, 30, 30),
       (g) => g.dispose(),
     );
     const horizonMat = this.registry.acquire(
@@ -480,7 +535,7 @@ export class HubScene implements SceneContract {
       owner,
       'geometry',
       6144,
-      () => new THREE.SphereGeometry(0.56, 28, 28),
+      () => new THREE.SphereGeometry(0.515, 30, 30),
       (g) => g.dispose(),
     );
     const diskGeo = this.registry.acquire(
@@ -488,7 +543,7 @@ export class HubScene implements SceneContract {
       owner,
       'geometry',
       2048,
-      () => new THREE.PlaneGeometry(3.35, 3.35),
+      () => new THREE.PlaneGeometry(3.45, 3.45),
       (g) => g.dispose(),
     );
     const einsteinGeo = this.registry.acquire(
@@ -496,7 +551,7 @@ export class HubScene implements SceneContract {
       owner,
       'geometry',
       2048,
-      () => new THREE.PlaneGeometry(1.94, 1.94),
+      () => new THREE.PlaneGeometry(1.66, 1.66),
       (g) => g.dispose(),
     );
     const morphPulseGeo = this.registry.acquire(
@@ -530,14 +585,6 @@ export class HubScene implements SceneContract {
       2048,
       () => new THREE.PlaneGeometry(2.68, 2.68),
       (g) => g.dispose(),
-    );
-    const particleTex = this.registry.acquire(
-      'shared:softParticleTex',
-      owner,
-      'texture',
-      64 * 64 * 4,
-      () => createSoftParticleTexture(64),
-      (t) => t.dispose(),
     );
 
     SINGULARITIES.forEach((meta, idx) => {
@@ -579,63 +626,7 @@ export class HubScene implements SceneContract {
       );
       const einsteinRing = new THREE.Mesh(einsteinGeo, einsteinMat);
 
-      const debrisCount = 52;
-      const debrisList: DebrisParticle[] = [];
-      const debrisPos = new Float32Array(debrisCount * 3);
-      const debrisCol = new Float32Array(debrisCount * 3);
-      for (let d = 0; d < debrisCount; d += 1) {
-        const radius = 0.56 + Math.random() * 1.72;
-        const angle = Math.random() * Math.PI * 2;
-        const yOffset = (Math.random() - 0.5) * 0.4;
-        debrisList.push({
-          angle,
-          radius,
-          speed: 0.78 + Math.random() * 1.28,
-          yOffset,
-        });
-        debrisPos[d * 3] = Math.cos(angle) * radius;
-        debrisPos[d * 3 + 1] = yOffset;
-        debrisPos[d * 3 + 2] = Math.sin(angle) * radius;
-
-        debrisCol[d * 3] = baseColor.r;
-        debrisCol[d * 3 + 1] = baseColor.g;
-        debrisCol[d * 3 + 2] = baseColor.b;
-      }
-
-      const debrisGeo = this.registry.acquire(
-        `genesis:bhDebrisGeo:${idx}`,
-        owner,
-        'geometry',
-        debrisCount * 24,
-        () => {
-          const g = new THREE.BufferGeometry();
-          g.setAttribute('position', new THREE.BufferAttribute(debrisPos, 3));
-          g.setAttribute('color', new THREE.BufferAttribute(debrisCol, 3));
-          return g;
-        },
-        (g) => g.dispose(),
-      );
-      const debrisMat = this.registry.acquire(
-        `genesis:bhDebrisMat:${idx}`,
-        owner,
-        'material',
-        512,
-        () =>
-          new THREE.PointsMaterial({
-            map: particleTex,
-            size: 0.16,
-            vertexColors: true,
-            transparent: true,
-            opacity: 0.92,
-            depthWrite: false,
-            blending: THREE.AdditiveBlending,
-          }),
-        (m) => m.dispose(),
-      );
-      const debrisPoints = new THREE.Points(debrisGeo, debrisMat);
-      debrisPoints.rotation.set(meta.tiltX - Math.PI / 2, 0, meta.tiltZ);
-
-      blackHoleGroup.add(horizon, photonShell, diskMesh, einsteinRing, debrisPoints);
+      blackHoleGroup.add(horizon, photonShell, diskMesh, einsteinRing);
 
       const planetGroup = new THREE.Group();
       const planetMat = this.registry.acquire(
@@ -691,15 +682,6 @@ export class HubScene implements SceneContract {
       root.add(blackHoleGroup, planetGroup, morphPulseMesh);
       this.rootGroup.add(root);
 
-      const start = new THREE.Vector3(0, 0, 0);
-      const end = new THREE.Vector3(meta.pos[0], meta.pos[1], meta.pos[2]);
-      const mid = new THREE.Vector3(
-        meta.pos[0] * 0.5,
-        meta.pos[1] * 0.5 + 0.85,
-        meta.pos[2] * 0.45 + 0.65,
-      );
-      const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
-
       this.singularities.set(meta.directionId, {
         meta,
         baseColor,
@@ -715,9 +697,6 @@ export class HubScene implements SceneContract {
         planetAtmoMat,
         planetRingMat,
         morphPulseMat,
-        debrisPoints,
-        debrisList,
-        curve,
         morph: initialMorph,
       });
     });
@@ -731,8 +710,18 @@ export class HubScene implements SceneContract {
       this.registry.release('genesis:accretionGeo', owner);
       this.registry.release('genesis:accretionMat', owner);
       this.accretionCloud = null;
-      this.accBasePos = null;
-      this.accOffsetPos = null;
+      this.accretionMat = null;
+    }
+    if (this.asteroidMesh) {
+      this.starGroup.remove(this.asteroidMesh);
+      this.asteroidMesh.dispose();
+      this.registry.release('genesis:asteroidGeo', owner);
+      this.registry.release('genesis:asteroidMat', owner);
+      this.asteroidMesh = null;
+      this.asteroidMat = null;
+      this.asteroidColorAttr = null;
+      this.asteroidHeatAttr = null;
+      this.asteroidList = [];
     }
     if (this.infallPoints) {
       this.starGroup.remove(this.infallPoints);
@@ -757,103 +746,177 @@ export class HubScene implements SceneContract {
       this.starfield = null;
       this.starfieldMat = null;
     }
-    if (this.cometStream) {
-      this.rootGroup.remove(this.cometStream);
-      this.registry.release('genesis:cometGeo', owner);
-      this.registry.release('genesis:cometMat', owner);
-      this.cometStream = null;
-      this.cometStreamMat = null;
-    }
 
     const density = Math.max(0.25, profile.effects.particleDensity);
-    const particleTex = this.registry.acquire(
-      'shared:softParticleTex',
-      owner,
-      'texture',
-      64 * 64 * 4,
-      () => createSoftParticleTexture(64),
-      (t) => t.dispose(),
-    );
 
-    const accCount = Math.round(920 * density);
-    const accPositions = new Float32Array(accCount * 3);
-    const accBase = new Float32Array(accCount * 3);
-    const accOffsets = new Float32Array(accCount * 3);
-    const accColors = new Float32Array(accCount * 3);
-
-    const hot = new THREE.Color(0xfff1cc);
-    const mid = new THREE.Color(0xf0a642);
-    const cool = new THREE.Color(0x5b8bd6);
-    const tmp = new THREE.Color();
-
-    for (let i = 0; i < accCount; i += 1) {
-      const i3 = i * 3;
-      const t = Math.pow(Math.random(), 1.3);
-      const radius = 1.82 + t * 4.4;
-      const arm = i % 3;
-      const spinAngle = radius * 1.35 + (arm * Math.PI * 2) / 3 + (Math.random() - 0.5) * 1.15;
-      const spreadY = (Math.random() - 0.5) * (0.28 + t * 0.72);
-
-      const x = Math.cos(spinAngle) * radius;
-      const y = spreadY;
-      const z = Math.sin(spinAngle) * radius;
-
-      accPositions[i3] = x;
-      accPositions[i3 + 1] = y;
-      accPositions[i3 + 2] = z;
-      accBase[i3] = x;
-      accBase[i3 + 1] = y;
-      accBase[i3 + 2] = z;
-
-      if (t < 0.35) {
-        tmp.copy(hot).lerp(mid, t / 0.35);
-      } else {
-        tmp.copy(mid).lerp(cool, (t - 0.35) / 0.65);
-      }
-      accColors[i3] = tmp.r;
-      accColors[i3 + 1] = tmp.g;
-      accColors[i3 + 2] = tmp.b;
-    }
-
-    this.accBasePos = accBase;
-    this.accOffsetPos = accOffsets;
-
+    const accCount = Math.round(960 * density);
     const accGeo = this.registry.acquire(
       'genesis:accretionGeo',
       owner,
       'geometry',
-      accCount * 24,
+      accCount * 32,
       () => {
         const geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.BufferAttribute(accPositions, 3));
-        geo.setAttribute('color', new THREE.BufferAttribute(accColors, 3));
+        const positions = new Float32Array(accCount * 3);
+        const colors = new Float32Array(accCount * 3);
+        const sizes = new Float32Array(accCount);
+        const phases = new Float32Array(accCount);
+
+        const hot = new THREE.Color(0xfff1cc);
+        const mid = new THREE.Color(0xf0a642);
+        const cool = new THREE.Color(0x5b8bd6);
+        const tmp = new THREE.Color();
+
+        for (let i = 0; i < accCount; i += 1) {
+          const i3 = i * 3;
+          const t = Math.pow(Math.random(), 1.25);
+          const radius = 1.85 + t * 4.55;
+          const arm = i % 3;
+          const spinAngle = radius * 1.35 + (arm * Math.PI * 2) / 3 + (Math.random() - 0.5) * 1.2;
+          const spreadY = (Math.random() - 0.5) * (0.3 + t * 0.78);
+
+          positions[i3] = Math.cos(spinAngle) * radius;
+          positions[i3 + 1] = spreadY;
+          positions[i3 + 2] = Math.sin(spinAngle) * radius;
+
+          if (t < 0.35) {
+            tmp.copy(hot).lerp(mid, t / 0.35);
+          } else {
+            tmp.copy(mid).lerp(cool, (t - 0.35) / 0.65);
+          }
+          colors[i3] = tmp.r;
+          colors[i3 + 1] = tmp.g;
+          colors[i3 + 2] = tmp.b;
+          sizes[i] = 0.085 + Math.random() * 0.11;
+          phases[i] = Math.random() * Math.PI * 2;
+        }
+
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geo.setAttribute('aColor', new THREE.BufferAttribute(colors, 3));
+        geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+        geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
         return geo;
       },
       (g) => g.dispose(),
     );
-    const accMat = this.registry.acquire(
+    this.accretionMat = this.registry.acquire(
       'genesis:accretionMat',
       owner,
       'material',
       512,
-      () =>
-        new THREE.PointsMaterial({
-          map: particleTex,
-          size: 0.125,
-          vertexColors: true,
-          transparent: true,
-          opacity: 0.62,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-        }),
+      () => createAccretionCloudMaterial(),
       (m) => m.dispose(),
     );
-    this.accretionCloud = new THREE.Points(accGeo, accMat);
+    (this.accretionMat.uniforms as AccretionCloudUniforms).uPixelRatio.value = this.currentDpr;
+    this.accretionCloud = new THREE.Points(accGeo, this.accretionMat);
     this.accretionCloud.rotation.set(0.32, 0, -0.18);
     this.starGroup.add(this.accretionCloud);
 
-    const infallCount = Math.max(52, Math.round(185 * density));
-    const initialFallers = Math.max(6, Math.round(infallCount * 0.08));
+    const asteroidCount = Math.max(64, Math.round(175 * density));
+    const instColors = new Float32Array(asteroidCount * 3);
+    const instHeats = new Float32Array(asteroidCount);
+    this.asteroidList = [];
+
+    for (let i = 0; i < asteroidCount; i += 1) {
+      const radius = 1.92 + Math.pow(Math.random(), 0.92) * 3.35;
+      const angle = Math.random() * Math.PI * 2;
+      const inclination = (Math.random() - 0.5) * 0.95;
+      const yPhase = Math.random() * Math.PI * 2;
+      const baseScale = 0.48 + Math.random() * 0.95;
+
+      const x = Math.cos(angle) * radius;
+      const y = Math.sin(angle + yPhase) * inclination;
+      const z = Math.sin(angle) * radius;
+
+      this.asteroidList.push({
+        angle,
+        radius,
+        orbitSpeed: 0.24 + Math.random() * 0.42,
+        inclination,
+        yPhase,
+        baseScale,
+        scaleX: 0.78 + Math.random() * 0.46,
+        scaleY: 0.72 + Math.random() * 0.42,
+        scaleZ: 0.78 + Math.random() * 0.46,
+        rotX: Math.random() * Math.PI * 2,
+        rotY: Math.random() * Math.PI * 2,
+        rotZ: Math.random() * Math.PI * 2,
+        spinX: (Math.random() - 0.5) * 1.4,
+        spinY: (Math.random() - 0.5) * 1.4,
+        spinZ: (Math.random() - 0.5) * 1.1,
+        spawnScale: 1,
+        repelX: 0,
+        repelY: 0,
+        repelZ: 0,
+        posX: x,
+        posY: y,
+        posZ: z,
+        state: 'orbit',
+        siphonTargetId: null,
+        siphonProgress: 0,
+        siphonDuration: 1.4,
+        siphonSwirlSign: i % 2 === 0 ? 1 : -1,
+        siphonArcX: 0,
+        siphonArcY: 0,
+        siphonArcZ: 0,
+        startX: x,
+        startY: y,
+        startZ: z,
+        returnProgress: 1,
+        heat: 0,
+      });
+
+      const i3 = i * 3;
+      instColors[i3] = this.neutralRockColor.r;
+      instColors[i3 + 1] = this.neutralRockColor.g;
+      instColors[i3 + 2] = this.neutralRockColor.b;
+      instHeats[i] = 0;
+    }
+
+    const colorAttr = new THREE.InstancedBufferAttribute(instColors, 3);
+    const heatAttr = new THREE.InstancedBufferAttribute(instHeats, 1);
+    this.asteroidColorAttr = colorAttr;
+    this.asteroidHeatAttr = heatAttr;
+
+    const asteroidGeo = this.registry.acquire(
+      'genesis:asteroidGeo',
+      owner,
+      'geometry',
+      asteroidCount * 32 + 4096,
+      () => {
+        const g = createSculptedRockGeometry();
+        g.setAttribute('aInstColor', colorAttr);
+        g.setAttribute('aInstHeat', heatAttr);
+        return g;
+      },
+      (g) => g.dispose(),
+    );
+    this.asteroidMat = this.registry.acquire(
+      'genesis:asteroidMat',
+      owner,
+      'material',
+      1024,
+      () => createAsteroidMaterial(DIRECTION_COLORS.neutral),
+      (m) => m.dispose(),
+    );
+    this.asteroidMesh = new THREE.InstancedMesh(asteroidGeo, this.asteroidMat, asteroidCount);
+    this.asteroidMesh.frustumCulled = false;
+
+    for (let i = 0; i < asteroidCount; i += 1) {
+      const a = this.asteroidList[i];
+      if (!a) continue;
+      this.tmpPos.set(a.posX, a.posY, a.posZ);
+      this.tmpEuler.set(a.rotX, a.rotY, a.rotZ);
+      this.tmpQuat.setFromEuler(this.tmpEuler);
+      this.tmpScale.set(a.baseScale * a.scaleX, a.baseScale * a.scaleY, a.baseScale * a.scaleZ);
+      this.tmpMat4.compose(this.tmpPos, this.tmpQuat, this.tmpScale);
+      this.asteroidMesh.setMatrixAt(i, this.tmpMat4);
+    }
+    this.asteroidMesh.instanceMatrix.needsUpdate = true;
+    this.starGroup.add(this.asteroidMesh);
+
+    const infallCount = Math.max(46, Math.round(140 * density));
+    const initialFallers = Math.max(6, Math.round(infallCount * 0.1));
     const infallPos = new Float32Array(infallCount * 3);
     const infallCol = new Float32Array(infallCount * 3);
     const infallSize = new Float32Array(infallCount);
@@ -862,14 +925,14 @@ export class HubScene implements SceneContract {
     this.infallList = [];
 
     for (let i = 0; i < infallCount; i += 1) {
-      const radius = 1.98 + Math.random() * 4.15;
+      const radius = 1.98 + Math.random() * 4.05;
       const angle = Math.random() * Math.PI * 2;
-      const baseSize = 0.2 + Math.random() * 0.2;
+      const baseSize = 0.19 + Math.random() * 0.19;
       const isInitialFaller = i < initialFallers;
       const item: InfallParticle = {
         angle,
         radius,
-        orbitSpeed: 0.32 + Math.random() * 0.58,
+        orbitSpeed: 0.34 + Math.random() * 0.56,
         yAmp: (Math.random() - 0.5) * 0.88,
         yPhase: Math.random() * Math.PI * 2,
         baseSize,
@@ -893,7 +956,7 @@ export class HubScene implements SceneContract {
       infallCol[i3 + 2] = 0.46;
       infallSize[i] = baseSize;
       infallFlash[i] = 0;
-      infallAlpha[i] = 0.92;
+      infallAlpha[i] = 0.9;
     }
 
     const infallGeo = this.registry.acquire(
@@ -924,7 +987,7 @@ export class HubScene implements SceneContract {
     this.infallPoints = new THREE.Points(infallGeo, this.infallMat);
     this.starGroup.add(this.infallPoints);
 
-    const windCount = Math.max(24, Math.round(92 * density));
+    const windCount = Math.max(24, Math.round(86 * density));
     const windPos = new Float32Array(windCount * 3);
     const windAlpha = new Float32Array(windCount);
     const windSize = new Float32Array(windCount);
@@ -984,7 +1047,7 @@ export class HubScene implements SceneContract {
     this.solarWindPoints = new THREE.Points(windGeo, this.solarWindMat);
     this.starGroup.add(this.solarWindPoints);
 
-    const bgCount = Math.max(260, Math.round(940 * density));
+    const bgCount = Math.max(260, Math.round(920 * density));
     const bgGeo = this.registry.acquire(
       'genesis:starfieldGeo',
       owner,
@@ -1040,108 +1103,261 @@ export class HubScene implements SceneContract {
     (this.starfieldMat.uniforms as StarfieldUniforms).uPixelRatio.value = this.currentDpr;
     this.starfield = new THREE.Points(bgGeo, this.starfieldMat);
     this.rootGroup.add(this.starfield);
-
-    const cometCount = 52;
-    const cometGeo = this.registry.acquire(
-      'genesis:cometGeo',
-      owner,
-      'geometry',
-      cometCount * 12,
-      () => {
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(cometCount * 3), 3));
-        return geo;
-      },
-      (g) => g.dispose(),
-    );
-    this.cometStreamMat = this.registry.acquire(
-      'genesis:cometMat',
-      owner,
-      'material',
-      512,
-      () =>
-        new THREE.PointsMaterial({
-          map: particleTex,
-          color: DIRECTION_COLORS.neutral,
-          size: 0.24,
-          transparent: true,
-          opacity: 0,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-        }),
-      (m) => m.dispose(),
-    );
-    this.cometStream = new THREE.Points(cometGeo, this.cometStreamMat);
-    this.rootGroup.add(this.cometStream);
   }
 
-  private updateAccretionRepulsion(dt: number, hasCursorHit: boolean): void {
-    if (!this.accretionCloud || !this.accBasePos || !this.accOffsetPos) return;
+  private computeRayRepel(
+    px: number,
+    py: number,
+    pz: number,
+    repelRadius: number,
+    pushScale: number,
+  ): [number, number, number] {
+    if (this.pointerStrength <= 0.002) return [0, 0, 0];
 
-    const posAttr = this.accretionCloud.geometry.getAttribute('position') as THREE.BufferAttribute;
-    const count = posAttr.count;
-    const damp = 1 - Math.exp(-Math.max(dt, 0.008) * 6.5);
+    const rox = this.smoothRayOrigin.x;
+    const roy = this.smoothRayOrigin.y;
+    const roz = this.smoothRayOrigin.z;
+    const rdx = this.smoothRayDir.x;
+    const rdy = this.smoothRayDir.y;
+    const rdz = this.smoothRayDir.z;
 
-    if (hasCursorHit) {
-      this.accretionCloud.updateMatrixWorld();
-      this.tmpInvMat.copy(this.accretionCloud.matrixWorld).invert();
-      this.cursorAccLocal.copy(this.cursorWorldPos).applyMatrix4(this.tmpInvMat);
+    const vx = px - rox;
+    const vy = py - roy;
+    const vz = pz - roz;
+    const proj = vx * rdx + vy * rdy + vz * rdz;
+    if (proj <= 0) return [0, 0, 0];
+
+    const dx = px - (rox + rdx * proj);
+    const dy = py - (roy + rdy * proj);
+    const dz = pz - (roz + rdz * proj);
+    const distSq = dx * dx + dy * dy + dz * dz;
+    const maxSq = repelRadius * repelRadius;
+    if (distSq >= maxSq) return [0, 0, 0];
+
+    const dist = Math.max(0.08, Math.sqrt(distSq));
+    const f = 1 - dist / repelRadius;
+    const smoothF = f * f * (3 - 2 * f) * pushScale * this.pointerStrength;
+    const inv = 1 / dist;
+    const ox = dx * inv;
+    const oy = dy * inv;
+    const oz = dz * inv;
+
+    const tx = rdy * oz - rdz * oy;
+    const ty = rdz * ox - rdx * oz;
+    const tz = rdx * oy - rdy * ox;
+
+    return [
+      (ox + tx * 0.42) * smoothF,
+      (oy + ty * 0.42) * smoothF,
+      (oz + tz * 0.42) * smoothF,
+    ];
+  }
+
+  private updateAsteroids(dt: number): void {
+    if (
+      !this.asteroidMesh ||
+      !this.asteroidColorAttr ||
+      !this.asteroidHeatAttr ||
+      this.asteroidList.length === 0
+    ) {
+      return;
     }
 
-    const cx = this.cursorAccLocal.x;
-    const cy = this.cursorAccLocal.y;
-    const cz = this.cursorAccLocal.z;
-    const radius = 1.95;
-    const radiusSq = radius * radius;
-    let moved = false;
+    const totalCount = this.asteroidList.length;
+    const activeDir = this.highlightedDirection;
+    const activeSingularity = activeDir ? this.singularities.get(activeDir) ?? null : null;
+    const maxSiphoned = activeSingularity ? Math.round(totalCount * 0.8) : 0;
 
-    for (let i = 0; i < count; i += 1) {
-      const i3 = i * 3;
-      const bx = this.accBasePos[i3] ?? 0;
-      const by = this.accBasePos[i3 + 1] ?? 0;
-      const bz = this.accBasePos[i3 + 2] ?? 0;
+    let siphoningCount = 0;
+    for (let i = 0; i < totalCount; i += 1) {
+      const a = this.asteroidList[i];
+      if (a && a.state === 'siphoning') siphoningCount += 1;
+    }
 
-      let tx = 0;
-      let ty = 0;
-      let tz = 0;
+    const repelDamp = 1 - Math.exp(-Math.max(dt, 0.008) * 7.5);
+    const heatDamp = 1 - Math.exp(-Math.max(dt, 0.008) * 5.0);
 
-      if (hasCursorHit) {
-        const dx = bx - cx;
-        const dy = by - cy;
-        const dz = bz - cz;
-        const distSq = dx * dx + dy * dy + dz * dz;
-        if (distSq < radiusSq) {
-          const dist = Math.max(0.12, Math.sqrt(distSq));
-          const falloff = 1 - dist / radius;
-          const push = falloff * falloff * 0.92;
-          const inv = 1 / dist;
-          tx = (dx * inv - dz * inv * 0.35) * push;
-          ty = dy * inv * push * 0.85;
-          tz = (dz * inv + dx * inv * 0.35) * push;
+    for (let i = 0; i < totalCount; i += 1) {
+      const a = this.asteroidList[i];
+      if (!a) continue;
+
+      a.rotX += dt * a.spinX;
+      a.rotY += dt * a.spinY;
+      a.rotZ += dt * a.spinZ;
+
+      let curX = a.posX;
+      let curY = a.posY;
+      let curZ = a.posZ;
+      let scaleMult = 1;
+      let targetHeat = 0;
+      let tintColor = this.neutralRockColor;
+
+      if (a.state === 'orbit') {
+        a.angle += dt * a.orbitSpeed * (2.5 / Math.max(1.5, a.radius));
+        a.spawnScale = Math.min(1, a.spawnScale + dt * 1.65);
+
+        const bx = Math.cos(a.angle) * a.radius;
+        const by = Math.sin(a.angle + a.yPhase) * a.inclination;
+        const bz = Math.sin(a.angle) * a.radius;
+
+        const [rx, ry, rz] = this.computeRayRepel(bx, by, bz, 2.35, 1.38);
+        a.repelX += (rx - a.repelX) * repelDamp;
+        a.repelY += (ry - a.repelY) * repelDamp;
+        a.repelZ += (rz - a.repelZ) * repelDamp;
+
+        curX = bx + a.repelX;
+        curY = by + a.repelY;
+        curZ = bz + a.repelZ;
+        scaleMult = a.spawnScale;
+
+        if (
+          activeSingularity &&
+          activeDir &&
+          a.spawnScale > 0.72 &&
+          siphoningCount < maxSiphoned &&
+          Math.random() < dt * 2.85
+        ) {
+          a.state = 'siphoning';
+          a.siphonTargetId = activeDir;
+          a.siphonProgress = 0;
+          a.siphonDuration = 1.05 + Math.random() * 0.95;
+          a.startX = curX;
+          a.startY = curY;
+          a.startZ = curZ;
+          a.siphonArcX = (Math.random() - 0.5) * 3.2;
+          a.siphonArcY = (Math.random() - 0.5) * 2.8;
+          a.siphonArcZ = 0.65 + (Math.random() - 0.5) * 2.2;
+          siphoningCount += 1;
+        }
+      } else if (a.state === 'siphoning') {
+        if (activeDir && a.siphonTargetId !== activeDir) {
+          a.siphonTargetId = activeDir;
+          a.startX = a.posX;
+          a.startY = a.posY;
+          a.startZ = a.posZ;
+          a.siphonProgress = 0;
+          a.siphonDuration = 0.95 + Math.random() * 0.65;
+        } else if (!activeDir && a.siphonProgress < 0.66) {
+          a.state = 'returning';
+          a.startX = a.posX;
+          a.startY = a.posY;
+          a.startZ = a.posZ;
+          a.returnProgress = 0;
+          a.siphonTargetId = null;
+        }
+
+        if (a.state === 'siphoning') {
+          const targetInst = a.siphonTargetId
+            ? this.singularities.get(a.siphonTargetId) ?? null
+            : null;
+          if (!targetInst) {
+            a.state = 'orbit';
+          } else {
+            a.siphonProgress += dt / Math.max(0.4, a.siphonDuration);
+            const t = Math.min(1, a.siphonProgress);
+            const ease = Math.pow(t, 1.38);
+
+            const tx = targetInst.meta.pos[0];
+            const ty = targetInst.meta.pos[1];
+            const tz = targetInst.meta.pos[2];
+
+            const midX = (a.startX + tx) * 0.5 + a.siphonArcX;
+            const midY = (a.startY + ty) * 0.5 + a.siphonArcY;
+            const midZ = (a.startZ + tz) * 0.5 + a.siphonArcZ;
+
+            const invT = 1 - ease;
+            const bezX = invT * invT * a.startX + 2 * invT * ease * midX + ease * ease * tx;
+            const bezY = invT * invT * a.startY + 2 * invT * ease * midY + ease * ease * ty;
+            const bezZ = invT * invT * a.startZ + 2 * invT * ease * midZ + ease * ease * tz;
+
+            const vortexAmp = Math.sin(t * Math.PI) * 0.72 * (1 - t * 0.55);
+            const vortexAngle = t * 9.2 * a.siphonSwirlSign + a.yPhase;
+            const bx = bezX + Math.cos(vortexAngle) * vortexAmp;
+            const by = bezY + Math.sin(vortexAngle) * vortexAmp * 0.75;
+            const bz = bezZ + Math.sin(vortexAngle * 0.7) * vortexAmp * 0.55;
+
+            const [rx, ry, rz] = this.computeRayRepel(bx, by, bz, 2.0, 0.85 * (1 - t));
+            a.repelX += (rx - a.repelX) * repelDamp;
+            a.repelY += (ry - a.repelY) * repelDamp;
+            a.repelZ += (rz - a.repelZ) * repelDamp;
+
+            curX = bx + a.repelX;
+            curY = by + a.repelY;
+            curZ = bz + a.repelZ;
+
+            targetHeat = Math.min(1, t * 1.35);
+            tintColor = targetInst.baseColor;
+            scaleMult = t > 0.8 ? Math.max(0.01, (1 - t) / 0.2) : 1;
+
+            if (a.siphonProgress >= 1) {
+              a.state = 'orbit';
+              a.siphonTargetId = null;
+              a.siphonProgress = 0;
+              a.spawnScale = 0;
+              a.heat = 0;
+              a.repelX = 0;
+              a.repelY = 0;
+              a.repelZ = 0;
+              a.radius = 2.05 + Math.random() * 3.15;
+              a.angle = Math.random() * Math.PI * 2;
+              a.inclination = (Math.random() - 0.5) * 0.95;
+
+              curX = Math.cos(a.angle) * a.radius;
+              curY = Math.sin(a.angle + a.yPhase) * a.inclination;
+              curZ = Math.sin(a.angle) * a.radius;
+              scaleMult = 0.001;
+              targetHeat = 0;
+              tintColor = this.neutralRockColor;
+            }
+          }
         }
       }
 
-      const ox = (this.accOffsetPos[i3] ?? 0) + (tx - (this.accOffsetPos[i3] ?? 0)) * damp;
-      const oy = (this.accOffsetPos[i3 + 1] ?? 0) + (ty - (this.accOffsetPos[i3 + 1] ?? 0)) * damp;
-      const oz = (this.accOffsetPos[i3 + 2] ?? 0) + (tz - (this.accOffsetPos[i3 + 2] ?? 0)) * damp;
+      if (a.state === 'returning') {
+        a.angle += dt * a.orbitSpeed * (2.5 / Math.max(1.5, a.radius));
+        a.returnProgress = Math.min(1, a.returnProgress + dt * 1.18);
+        const s = a.returnProgress * a.returnProgress * (3 - 2 * a.returnProgress);
 
-      if (Math.abs(ox) > 0.001 || Math.abs(oy) > 0.001 || Math.abs(oz) > 0.001) {
-        moved = true;
+        const ox = Math.cos(a.angle) * a.radius;
+        const oy = Math.sin(a.angle + a.yPhase) * a.inclination;
+        const oz = Math.sin(a.angle) * a.radius;
+
+        curX = a.startX + (ox - a.startX) * s;
+        curY = a.startY + (oy - a.startY) * s;
+        curZ = a.startZ + (oz - a.startZ) * s;
+        targetHeat = 0;
+        tintColor = this.neutralRockColor;
+
+        if (a.returnProgress >= 1) {
+          a.state = 'orbit';
+          a.spawnScale = 1;
+        }
       }
 
-      this.accOffsetPos[i3] = ox;
-      this.accOffsetPos[i3 + 1] = oy;
-      this.accOffsetPos[i3 + 2] = oz;
+      a.posX = curX;
+      a.posY = curY;
+      a.posZ = curZ;
+      a.heat += (targetHeat - a.heat) * heatDamp;
 
-      posAttr.setXYZ(i, bx + ox, by + oy, bz + oz);
+      this.tmpPos.set(curX, curY, curZ);
+      this.tmpEuler.set(a.rotX, a.rotY, a.rotZ);
+      this.tmpQuat.setFromEuler(this.tmpEuler);
+      const finalScale = Math.max(0.001, a.baseScale * scaleMult);
+      this.tmpScale.set(finalScale * a.scaleX, finalScale * a.scaleY, finalScale * a.scaleZ);
+      this.tmpMat4.compose(this.tmpPos, this.tmpQuat, this.tmpScale);
+      this.asteroidMesh.setMatrixAt(i, this.tmpMat4);
+
+      this.tmpColor.copy(this.neutralRockColor).lerp(tintColor, a.heat);
+      this.asteroidColorAttr.setXYZ(i, this.tmpColor.r, this.tmpColor.g, this.tmpColor.b);
+      this.asteroidHeatAttr.setX(i, a.heat);
     }
 
-    if (moved || hasCursorHit) {
-      posAttr.needsUpdate = true;
-    }
+    this.asteroidMesh.instanceMatrix.needsUpdate = true;
+    this.asteroidColorAttr.needsUpdate = true;
+    this.asteroidHeatAttr.needsUpdate = true;
   }
 
-  private updateInfallingParticles(dt: number, hasCursorHit: boolean): void {
+  private updateInfallingParticles(dt: number): void {
     if (!this.infallPoints || this.infallList.length === 0) return;
 
     const posAttr = this.infallPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
@@ -1150,18 +1366,13 @@ export class HubScene implements SceneContract {
     const flashAttr = this.infallPoints.geometry.getAttribute('aFlash') as THREE.BufferAttribute;
     const alphaAttr = this.infallPoints.geometry.getAttribute('aAlpha') as THREE.BufferAttribute;
 
-    const targetFallers = Math.max(6, Math.round(this.infallList.length * 0.08));
+    const targetFallers = Math.max(6, Math.round(this.infallList.length * 0.1));
     let fallingCount = 0;
     for (const p of this.infallList) {
       if (p.state === 'falling') fallingCount += 1;
     }
 
-    const cx = this.cursorWorldPos.x;
-    const cy = this.cursorWorldPos.y;
-    const cz = this.cursorWorldPos.z;
-    const repelRadius = 2.3;
-    const repelRadiusSq = repelRadius * repelRadius;
-    const repelDamp = 1 - Math.exp(-Math.max(dt, 0.008) * 7.2);
+    const repelDamp = 1 - Math.exp(-Math.max(dt, 0.008) * 7.8);
 
     for (let i = 0; i < this.infallList.length; i += 1) {
       const p = this.infallList[i];
@@ -1174,9 +1385,9 @@ export class HubScene implements SceneContract {
 
       if (p.state === 'orbit') {
         p.angle += dt * p.orbitSpeed * (2.5 / Math.max(1.5, p.radius));
-        p.spawnAlpha = Math.min(1, p.spawnAlpha + dt * 1.15);
+        p.spawnAlpha = Math.min(1, p.spawnAlpha + dt * 1.2);
 
-        if (p.spawnAlpha > 0.85 && fallingCount < targetFallers && Math.random() < dt * 0.42) {
+        if (p.spawnAlpha > 0.85 && fallingCount < targetFallers && Math.random() < dt * 0.45) {
           p.state = 'falling';
           fallingCount += 1;
         }
@@ -1250,29 +1461,16 @@ export class HubScene implements SceneContract {
         }
       }
 
-      let targetRx = 0;
-      let targetRy = 0;
-      let targetRz = 0;
-
-      if (allowRepel && hasCursorHit) {
-        const dx = bx - cx;
-        const dy = by - cy;
-        const dz = bz - cz;
-        const distSq = dx * dx + dy * dy + dz * dz;
-        if (distSq < repelRadiusSq) {
-          const dist = Math.max(0.1, Math.sqrt(distSq));
-          const falloff = 1 - dist / repelRadius;
-          const strength = falloff * falloff * 1.35;
-          const inv = 1 / dist;
-          targetRx = (dx * inv - dy * inv * 0.42) * strength;
-          targetRy = (dy * inv + dx * inv * 0.42) * strength;
-          targetRz = dz * inv * strength * 0.75;
-        }
+      if (allowRepel) {
+        const [rx, ry, rz] = this.computeRayRepel(bx, by, bz, 2.35, 1.45);
+        p.repelX += (rx - p.repelX) * repelDamp;
+        p.repelY += (ry - p.repelY) * repelDamp;
+        p.repelZ += (rz - p.repelZ) * repelDamp;
+      } else {
+        p.repelX *= 0.85;
+        p.repelY *= 0.85;
+        p.repelZ *= 0.85;
       }
-
-      p.repelX += (targetRx - p.repelX) * repelDamp;
-      p.repelY += (targetRy - p.repelY) * repelDamp;
-      p.repelZ += (targetRz - p.repelZ) * repelDamp;
 
       posAttr.setXYZ(i, bx + p.repelX, by + p.repelY, bz + p.repelZ);
     }
@@ -1305,7 +1503,7 @@ export class HubScene implements SceneContract {
       const fadeOut = Math.pow(1 - Math.min(1, life), 1.45);
 
       posAttr.setXYZ(i, p.dirX * p.radius, p.dirY * p.radius, p.dirZ * p.radius);
-      alphaAttr.setX(i, fadeIn * fadeOut * 0.48);
+      alphaAttr.setX(i, fadeIn * fadeOut * 0.46);
       sizeAttr.setX(i, p.baseSize * (1 + life * 0.42));
     }
 
@@ -1380,6 +1578,9 @@ export class HubScene implements SceneContract {
     this.cameraState.desktopShiftX = isPortrait ? 0 : -1.85;
     this.camera.updateProjectionMatrix();
 
+    if (this.accretionMat) {
+      (this.accretionMat.uniforms as AccretionCloudUniforms).uPixelRatio.value = this.currentDpr;
+    }
     if (this.infallMat) {
       (this.infallMat.uniforms as InfallParticleUniforms).uPixelRatio.value = this.currentDpr;
     }
@@ -1422,9 +1623,11 @@ export class HubScene implements SceneContract {
       u.uAccentColor.value.copy(this.currentAccentColor);
       u.uImpactFlash.value = this.impactFlash;
     }
+    if (this.asteroidMat) {
+      (this.asteroidMat.uniforms as AsteroidUniforms).uSunColor.value.copy(this.currentAccentColor);
+    }
     if (this.solarWindMat) {
-      const u = this.solarWindMat.uniforms as SolarWindUniforms;
-      u.uColor.value.copy(this.currentAccentColor);
+      (this.solarWindMat.uniforms as SolarWindUniforms).uColor.value.copy(this.currentAccentColor);
     }
     if (this.starfieldMat) {
       (this.starfieldMat.uniforms as StarfieldUniforms).uTime.value = this.elapsedSec;
@@ -1491,16 +1694,26 @@ export class HubScene implements SceneContract {
       this.coronaMesh.quaternion.copy(this.camera.quaternion);
     }
 
-    this.camera.getWorldDirection(this.tmpCamDir);
-    this.cursorPlane.setFromNormalAndCoplanarPoint(this.tmpCamDir, this.originVec);
-    this.raycaster.setFromCamera(this.pointerVec, this.camera);
-    const hasCursorHit =
-      this.pointerActive &&
-      this.motionMultiplier > 0 &&
-      this.raycaster.ray.intersectPlane(this.cursorPlane, this.cursorWorldPos) !== null;
+    const targetPointerStrength = this.pointerActive && this.motionMultiplier > 0 ? 1 : 0;
+    this.pointerStrength += (targetPointerStrength - this.pointerStrength) * Math.min(1, deltaTimeSec * 6.5);
 
-    this.updateAccretionRepulsion(dt, hasCursorHit);
-    this.updateInfallingParticles(dt, hasCursorHit);
+    if (this.pointerActive) {
+      this.raycaster.setFromCamera(this.pointerVec, this.camera);
+      const rayLerp = Math.min(1, deltaTimeSec * 14);
+      this.smoothRayOrigin.lerp(this.raycaster.ray.origin, rayLerp);
+      this.smoothRayDir.lerp(this.raycaster.ray.direction, rayLerp).normalize();
+    }
+
+    if (this.accretionMat) {
+      const u = this.accretionMat.uniforms as AccretionCloudUniforms;
+      u.uTime.value = this.elapsedSec;
+      u.uRayOrigin.value.copy(this.smoothRayOrigin);
+      u.uRayDir.value.copy(this.smoothRayDir);
+      u.uPointerStrength.value = this.pointerStrength;
+    }
+
+    this.updateAsteroids(dt);
+    this.updateInfallingParticles(dt);
     this.updateSolarWind(dt);
 
     for (const [dirId, inst] of this.singularities.entries()) {
@@ -1545,77 +1758,34 @@ export class HubScene implements SceneContract {
         const eUniforms = inst.einsteinMat.uniforms as AccretionDiskUniforms;
         const pUniforms = inst.photonMat.uniforms as PhotonRingUniforms;
 
-        const spinTime = this.elapsedSec * (isFocused ? 1.9 : 1.0);
+        const spinTime = this.elapsedSec * (isFocused ? 2.15 : 1.0);
         dUniforms.uTime.value = spinTime;
         eUniforms.uTime.value = spinTime * 0.85;
 
         this.tmpQuat.setFromAxisAngle(this.zAxis, inst.meta.tiltZ);
         inst.einsteinRing.quaternion.copy(this.camera.quaternion).multiply(this.tmpQuat);
 
-        const targetInt = isFocused ? 1.65 : 0.92;
+        const targetInt = isFocused ? 1.52 : 0.92;
         dUniforms.uIntensity.value += (targetInt - dUniforms.uIntensity.value) * lerpRate;
-        eUniforms.uIntensity.value += (targetInt * 0.72 - eUniforms.uIntensity.value) * lerpRate;
-        pUniforms.uIntensity.value += (targetInt - pUniforms.uIntensity.value) * lerpRate;
-
-        const dPos = inst.debrisPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
-        const dCol = inst.debrisPoints.geometry.getAttribute('color') as THREE.BufferAttribute;
-        for (let d = 0; d < inst.debrisList.length; d += 1) {
-          const item = inst.debrisList[d];
-          if (!item) continue;
-          const pullRate = isFocused ? 0.78 : 0.4;
-          item.radius -= dt * pullRate * (1.22 / Math.max(0.45, item.radius));
-          item.angle += dt * item.speed * (1.58 / Math.max(0.45, item.radius));
-          if (item.radius <= 0.47) {
-            item.radius = 1.72 + Math.random() * 0.62;
-            item.angle = Math.random() * Math.PI * 2;
-          }
-          dPos.setXYZ(
-            d,
-            Math.cos(item.angle) * item.radius,
-            item.yOffset * Math.min(1, item.radius / 1.4),
-            Math.sin(item.angle) * item.radius,
-          );
-          const heat = 1 - Math.max(0, Math.min(1, (item.radius - 0.48) / 1.35));
-          this.tmpColor.copy(inst.baseColor).lerp(this.hotDebrisColor, heat * 0.72);
-          dCol.setXYZ(d, this.tmpColor.r, this.tmpColor.g, this.tmpColor.b);
-        }
-        dPos.needsUpdate = true;
-        dCol.needsUpdate = true;
+        eUniforms.uIntensity.value += (targetInt * 0.62 - eUniforms.uIntensity.value) * lerpRate;
+        pUniforms.uIntensity.value += (targetInt * 0.95 - pUniforms.uIntensity.value) * lerpRate;
       }
 
       const targetRootScale = isFocused ? 1.24 : 0.96;
       const curScale = inst.root.scale.x;
       inst.root.scale.setScalar(curScale + (targetRootScale - curScale) * lerpRate);
     }
-
-    if (this.cometStream && this.cometStreamMat) {
-      const activeSingularity = this.highlightedDirection
-        ? this.singularities.get(this.highlightedDirection) ?? null
-        : null;
-
-      const targetOpacity = activeSingularity ? 0.92 : 0;
-      this.cometStreamMat.opacity += (targetOpacity - this.cometStreamMat.opacity) * lerpRate;
-
-      if (activeSingularity && this.cometStreamMat.opacity > 0.02) {
-        this.cometStreamMat.color.setHex(activeSingularity.meta.color);
-        const posAttr = this.cometStream.geometry.getAttribute('position') as THREE.BufferAttribute;
-        const count = posAttr.count;
-
-        for (let i = 0; i < count; i += 1) {
-          const t = (this.elapsedSec * 0.68 + i / count) % 1;
-          activeSingularity.curve.getPoint(t, this.tmpVec);
-          const swirl = Math.sin(t * 14.0 + i) * 0.06 * (1 - t);
-          posAttr.setXYZ(i, this.tmpVec.x + swirl, this.tmpVec.y + swirl * 0.6, this.tmpVec.z);
-        }
-        posAttr.needsUpdate = true;
-      }
-    }
   }
 
   dispose(): void {
     if (this.state === 'DISPOSED') return;
     gsap.killTweensOf(this.cameraState);
+    if (this.asteroidMesh) {
+      this.asteroidMesh.dispose();
+    }
     this.threeScene.remove(this.rootGroup);
+    this.starGroup.clear();
+    this.rootGroup.clear();
     this.registry.releaseOwner(`scene:${this.id}`);
     this.nebulaMat = null;
     this.starMat = null;
@@ -1625,8 +1795,12 @@ export class HubScene implements SceneContract {
     this.starLight = null;
     this.starMesh = null;
     this.accretionCloud = null;
-    this.accBasePos = null;
-    this.accOffsetPos = null;
+    this.accretionMat = null;
+    this.asteroidMesh = null;
+    this.asteroidMat = null;
+    this.asteroidColorAttr = null;
+    this.asteroidHeatAttr = null;
+    this.asteroidList = [];
     this.infallPoints = null;
     this.infallMat = null;
     this.infallList = [];
@@ -1635,8 +1809,6 @@ export class HubScene implements SceneContract {
     this.solarWindList = [];
     this.starfield = null;
     this.starfieldMat = null;
-    this.cometStream = null;
-    this.cometStreamMat = null;
     this.singularities.clear();
     this.state = 'DISPOSED';
   }
