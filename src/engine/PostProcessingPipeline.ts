@@ -20,6 +20,7 @@ export class PostProcessingPipeline {
   private width: number;
   private height: number;
   private dpr: number;
+  private currentSamples = 0;
   private enabled = false;
   private elapsedSec = 0;
 
@@ -33,18 +34,31 @@ export class PostProcessingPipeline {
     this.renderer = renderer;
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
-    this.dpr = dpr;
+    this.dpr = Math.max(1, dpr);
 
     this.applyQuality(profile);
   }
 
-  private ensureComposer(): void {
-    if (this.composer) return;
+  private resolveSamples(profile: QualityProfile): number {
+    if (!this.renderer.capabilities.isWebGL2) return 0;
+    const maxSamples = Math.max(0, this.renderer.capabilities.maxSamples ?? 0);
+    if (profile.tier === 'CINEMATIC') return Math.min(4, maxSamples);
+    if (profile.tier === 'HIGH') return Math.min(2, maxSamples);
+    return 0;
+  }
 
+  private ensureComposer(samples: number): void {
+    if (this.composer && this.currentSamples === samples) return;
+    if (this.composer) {
+      this.disposeComposer();
+    }
+
+    this.currentSamples = samples;
     this.renderTarget = new THREE.WebGLRenderTarget(this.width, this.height, {
       type: THREE.HalfFloatType,
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
+      samples,
     });
 
     this.composer = new EffectComposer(this.renderer, this.renderTarget);
@@ -57,9 +71,9 @@ export class PostProcessingPipeline {
 
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(this.width, this.height),
-      0.38,
-      0.56,
-      0.88,
+      0.4,
+      0.58,
+      0.94,
     );
 
     this.gradePass = new ShaderPass(CINEMATIC_GRADE_SHADER);
@@ -84,6 +98,7 @@ export class PostProcessingPipeline {
     this.renderPass = null;
     this.renderTarget = null;
     this.composer = null;
+    this.currentSamples = 0;
   }
 
   applyQuality(profile: QualityProfile): void {
@@ -96,26 +111,27 @@ export class PostProcessingPipeline {
     }
 
     this.enabled = true;
-    this.ensureComposer();
+    const targetSamples = this.resolveSamples(profile);
+    this.ensureComposer(targetSamples);
 
     if (!this.bloomPass || !this.gradePass) return;
 
     this.bloomPass.enabled = true;
 
     if (profile.tier === 'CINEMATIC') {
-      this.bloomPass.strength = 0.44;
-      this.bloomPass.radius = 0.62;
-      this.bloomPass.threshold = 0.85;
+      this.bloomPass.strength = 0.48;
+      this.bloomPass.radius = 0.66;
+      this.bloomPass.threshold = 0.92;
       this.gradePass.enabled = true;
     } else if (profile.tier === 'HIGH') {
-      this.bloomPass.strength = 0.36;
-      this.bloomPass.radius = 0.54;
-      this.bloomPass.threshold = 0.89;
+      this.bloomPass.strength = 0.38;
+      this.bloomPass.radius = 0.56;
+      this.bloomPass.threshold = 0.95;
       this.gradePass.enabled = true;
     } else {
       this.bloomPass.strength = 0.26;
       this.bloomPass.radius = 0.44;
-      this.bloomPass.threshold = 0.94;
+      this.bloomPass.threshold = 0.98;
       this.gradePass.enabled = false;
     }
   }
@@ -123,7 +139,7 @@ export class PostProcessingPipeline {
   resize(width: number, height: number, dpr: number): void {
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
-    this.dpr = dpr;
+    this.dpr = Math.max(1, dpr);
 
     if (this.composer && this.bloomPass) {
       this.composer.setPixelRatio(this.dpr);
