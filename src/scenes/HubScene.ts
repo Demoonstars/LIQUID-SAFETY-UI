@@ -22,6 +22,7 @@ import {
   createProceduralNoiseTexture,
   createProtostarCocoonMaterial,
   createProtostarCoreMaterial,
+  createProtostarHaloMaterial,
   createProtostarJetMaterial,
   createShootingStarMaterial,
   createSolarFlareMaterial,
@@ -39,6 +40,7 @@ import {
   type PhotonRingUniforms,
   type ProtostarCocoonUniforms,
   type ProtostarCoreUniforms,
+  type ProtostarHaloUniforms,
   type ProtostarJetUniforms,
   type SolarFlareUniforms,
   type SolarWindUniforms,
@@ -209,6 +211,7 @@ interface SingularityInstance {
   readonly blackHoleGroup: THREE.Group;
   readonly protostarGroup: THREE.Group;
   readonly protostarCoreMesh: THREE.Mesh;
+  readonly protostarHaloMesh: THREE.Mesh;
   readonly protostarCocoonMesh: THREE.Mesh;
   readonly einsteinRing: THREE.Mesh;
   readonly morphPulseMesh: THREE.Mesh;
@@ -216,6 +219,7 @@ interface SingularityInstance {
   readonly einsteinMat: THREE.ShaderMaterial;
   readonly photonMat: THREE.ShaderMaterial;
   readonly protostarCoreMat: THREE.ShaderMaterial;
+  readonly protostarHaloMat: THREE.ShaderMaterial;
   readonly protostarCocoonMat: THREE.ShaderMaterial;
   readonly protostarJetMat: THREE.ShaderMaterial;
   readonly morphPulseMat: THREE.ShaderMaterial;
@@ -280,16 +284,16 @@ function createSculptedRockGeometry(): THREE.BufferGeometry {
 }
 
 function createBipolarJetGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.CylinderGeometry(0.24, 0.24, 3.3, 18, 10, true);
+  const geo = new THREE.CylinderGeometry(0.28, 0.28, 3.1, 20, 10, true);
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
-  const halfH = 1.65;
+  const halfH = 1.55;
 
   for (let i = 0; i < pos.count; i += 1) {
     const x = pos.getX(i);
     const y = pos.getY(i);
     const z = pos.getZ(i);
     const t = Math.abs(y) / halfH;
-    const flare = 0.2 + Math.pow(t, 1.35) * 0.92;
+    const flare = 0.16 + Math.pow(t, 1.45) * 0.88;
     pos.setXYZ(i, x * flare, y, z * flare);
   }
 
@@ -556,7 +560,7 @@ export class HubScene implements SceneContract {
       owner,
       'geometry',
       24576,
-      () => new THREE.IcosahedronGeometry(1.37, starDetail),
+      () => new THREE.IcosahedronGeometry(1.41, starDetail),
       (g) => g.dispose(),
     );
     this.chromoMat = this.registry.acquire(
@@ -575,7 +579,7 @@ export class HubScene implements SceneContract {
       owner,
       'geometry',
       2048,
-      () => new THREE.PlaneGeometry(5.6, 5.6),
+      () => new THREE.PlaneGeometry(5.8, 5.8),
       (g) => g.dispose(),
     );
     this.coronaMat = this.registry.acquire(
@@ -603,14 +607,14 @@ export class HubScene implements SceneContract {
 
   private buildSolarFlares(owner: string, noiseTex: THREE.DataTexture): void {
     this.flareMaterials = [];
-    const flareCount = 8;
+    const flareCount = 10;
 
     for (let i = 0; i < flareCount; i += 1) {
-      const theta = (i / flareCount) * Math.PI * 2 + 0.36;
-      const lat = (((i * 2) % 5) - 2) * 0.24;
-      const span = 0.28 + (i % 3) * 0.1;
-      const rSurf = 1.14;
-      const rApex = 1.44 + (i % 4) * 0.14;
+      const theta = (i / flareCount) * Math.PI * 2 + 0.28;
+      const lat = (((i * 3) % 5) - 2) * 0.26;
+      const span = 0.26 + (i % 3) * 0.11;
+      const rSurf = 1.13;
+      const rApex = 1.44 + (i % 4) * 0.15;
 
       const cosLat = Math.cos(lat);
       const yBase = Math.sin(lat) * rSurf;
@@ -628,12 +632,12 @@ export class HubScene implements SceneContract {
         .clone()
         .normalize()
         .multiplyScalar(rApex)
-        .add(new THREE.Vector3(0, 0.18, 0));
+        .add(new THREE.Vector3(0, 0.2, 0));
       const p2 = p3
         .clone()
         .normalize()
         .multiplyScalar(rApex)
-        .add(new THREE.Vector3(0, -0.14, 0));
+        .add(new THREE.Vector3(0, -0.15, 0));
 
       const curve = new THREE.CubicBezierCurve3(p0, p1, p2, p3);
       const tubeGeo = this.registry.acquire(
@@ -641,16 +645,16 @@ export class HubScene implements SceneContract {
         owner,
         'geometry',
         2560,
-        () => new THREE.TubeGeometry(curve, 18, 0.032 + (i % 3) * 0.01, 7, false),
+        () => new THREE.TubeGeometry(curve, 18, 0.036 + (i % 3) * 0.011, 7, false),
         (g) => g.dispose(),
       );
-      const flareSpeed = 0.34 + (i % 4) * 0.09;
+      const flareSpeed = 0.36 + (i % 5) * 0.085;
       const flareMat = this.registry.acquire(
         `genesis:flareMat:${i}`,
         owner,
         'material',
         512,
-        () => createSolarFlareMaterial(DIRECTION_COLORS.neutral, i * 1.48, flareSpeed, noiseTex),
+        () => createSolarFlareMaterial(DIRECTION_COLORS.neutral, i * 1.37, flareSpeed, noiseTex),
         (m) => m.dispose(),
       );
       this.flareMaterials.push(flareMat);
@@ -721,7 +725,15 @@ export class HubScene implements SceneContract {
       owner,
       'geometry',
       10240,
-      () => new THREE.SphereGeometry(0.46, 26, 26),
+      () => new THREE.SphereGeometry(0.42, 26, 26),
+      (g) => g.dispose(),
+    );
+    const protostarHaloGeo = this.registry.acquire(
+      'genesis:protostarHaloGeo',
+      owner,
+      'geometry',
+      2048,
+      () => new THREE.PlaneGeometry(3.8, 3.8),
       (g) => g.dispose(),
     );
     const protostarCocoonGeo = this.registry.acquire(
@@ -729,7 +741,7 @@ export class HubScene implements SceneContract {
       owner,
       'geometry',
       2048,
-      () => new THREE.PlaneGeometry(2.85, 2.85),
+      () => new THREE.PlaneGeometry(2.95, 2.95),
       (g) => g.dispose(),
     );
     const protostarJetGeo = this.registry.acquire(
@@ -806,25 +818,36 @@ export class HubScene implements SceneContract {
         owner,
         'material',
         512,
-        () => createProtostarCocoonMaterial(meta.color),
+        () => createProtostarCocoonMaterial(meta.color, noiseTex),
         (m) => m.dispose(),
       );
       const protostarCocoonMesh = new THREE.Mesh(protostarCocoonGeo, protostarCocoonMat);
       protostarCocoonMesh.rotation.set(1.22, 0, 0);
-      protostarCocoonMesh.renderOrder = 3;
+      protostarCocoonMesh.renderOrder = 2;
 
       const protostarJetMat = this.registry.acquire(
         `genesis:protostarJetMat:${idx}`,
         owner,
         'material',
         512,
-        () => createProtostarJetMaterial(meta.color),
+        () => createProtostarJetMaterial(meta.color, noiseTex),
         (m) => m.dispose(),
       );
       const protostarJetMesh = new THREE.Mesh(protostarJetGeo, protostarJetMat);
       protostarJetMesh.renderOrder = 2;
 
       protostarGroup.add(protostarCoreMesh, protostarJetMesh, protostarCocoonMesh);
+
+      const protostarHaloMat = this.registry.acquire(
+        `genesis:protostarHaloMat:${idx}`,
+        owner,
+        'material',
+        512,
+        () => createProtostarHaloMaterial(meta.color, noiseTex),
+        (m) => m.dispose(),
+      );
+      const protostarHaloMesh = new THREE.Mesh(protostarHaloGeo, protostarHaloMat);
+      protostarHaloMesh.renderOrder = 3;
 
       const morphPulseMat = this.registry.acquire(
         `genesis:morphPulseMat:${idx}`,
@@ -843,8 +866,10 @@ export class HubScene implements SceneContract {
       blackHoleGroup.scale.setScalar(initialMorph < 0.82 ? 1 : 0.001);
       protostarGroup.visible = initialMorph > 0.36;
       protostarGroup.scale.setScalar(initialMorph > 0.36 ? 1 : 0.001);
+      protostarHaloMesh.visible = initialMorph > 0.36;
+      protostarHaloMesh.scale.setScalar(initialMorph > 0.36 ? 1 : 0.001);
 
-      root.add(blackHoleGroup, protostarGroup, morphPulseMesh);
+      root.add(blackHoleGroup, protostarGroup, protostarHaloMesh, morphPulseMesh);
       this.singularitiesGroup.add(root);
 
       this.singularities.set(meta.directionId, {
@@ -854,6 +879,7 @@ export class HubScene implements SceneContract {
         blackHoleGroup,
         protostarGroup,
         protostarCoreMesh,
+        protostarHaloMesh,
         protostarCocoonMesh,
         einsteinRing,
         morphPulseMesh,
@@ -861,6 +887,7 @@ export class HubScene implements SceneContract {
         einsteinMat,
         photonMat,
         protostarCoreMat,
+        protostarHaloMat,
         protostarCocoonMat,
         protostarJetMat,
         morphPulseMat,
@@ -1522,8 +1549,16 @@ export class HubScene implements SceneContract {
 
     const safeDt = Math.min(dt, 0.05);
     const totalCount = this.asteroidList.length;
-    const activeDir = this.highlightedDirection;
-    const activeSingularity = activeDir ? this.singularities.get(activeDir) ?? null : null;
+    const hoveredDir = this.highlightedDirection;
+    const hoveredInst = hoveredDir ? this.singularities.get(hoveredDir) ?? null : null;
+    const siphonDir =
+      hoveredDir &&
+      hoveredInst &&
+      !this.completedDirections.has(hoveredDir) &&
+      hoveredInst.morph < 0.35
+        ? hoveredDir
+        : null;
+    const activeSingularity = siphonDir ? hoveredInst : null;
     const maxSiphoned = activeSingularity ? Math.round(totalCount * 0.82) : 0;
 
     let siphoningCount = 0;
@@ -1582,13 +1617,13 @@ export class HubScene implements SceneContract {
         const detachRate = 4.2 / (0.45 + a.mass * 1.15);
         if (
           activeSingularity &&
-          activeDir &&
+          siphonDir &&
           a.spawnScale > 0.72 &&
           siphoningCount < maxSiphoned &&
           Math.random() < safeDt * detachRate
         ) {
           a.state = 'siphoning';
-          a.siphonTargetId = activeDir;
+          a.siphonTargetId = siphonDir;
           a.siphonProgress = 0;
           a.siphonDuration = 0.95 + a.normMass * 2.85 + Math.random() * (0.35 + a.normMass * 0.55);
           a.startX = curX;
@@ -1607,14 +1642,17 @@ export class HubScene implements SceneContract {
           siphoningCount += 1;
         }
       } else if (a.state === 'siphoning') {
-        if (activeDir && a.siphonTargetId !== activeDir) {
-          a.siphonTargetId = activeDir;
+        const targetCompleted =
+          a.siphonTargetId !== null && this.completedDirections.has(a.siphonTargetId);
+
+        if (siphonDir && a.siphonTargetId !== siphonDir) {
+          a.siphonTargetId = siphonDir;
           a.startX = a.posX;
           a.startY = a.posY;
           a.startZ = a.posZ;
           a.siphonProgress = 0;
           a.siphonDuration = 0.9 + a.normMass * 2.55 + Math.random() * 0.45;
-        } else if (!activeDir && a.siphonProgress < 0.72) {
+        } else if (targetCompleted || (!siphonDir && a.siphonProgress < 0.72)) {
           a.state = 'returning';
           a.startX = a.posX;
           a.startY = a.posY;
@@ -2204,8 +2242,11 @@ export class HubScene implements SceneContract {
       inst.blackHoleGroup.scale.setScalar(bhScale);
 
       const protoScale = Math.max(0.001, (inst.morph - 0.32) / 0.68);
-      inst.protostarGroup.visible = inst.morph > 0.33;
+      const showProto = inst.morph > 0.33;
+      inst.protostarGroup.visible = showProto;
       inst.protostarGroup.scale.setScalar(Math.min(1, protoScale));
+      inst.protostarHaloMesh.visible = showProto;
+      inst.protostarHaloMesh.scale.setScalar(Math.min(1, protoScale));
 
       const isTransforming = inst.morph > 0.04 && inst.morph < 0.96;
       inst.morphPulseMesh.visible = isTransforming;
@@ -2214,20 +2255,24 @@ export class HubScene implements SceneContract {
         (inst.morphPulseMat.uniforms as MorphPulseUniforms).uProgress.value = inst.morph;
       }
 
-      if (inst.protostarGroup.visible) {
+      if (showProto) {
         inst.protostarCoreMesh.rotation.y += dt * 0.42;
-        inst.protostarCocoonMesh.rotation.z -= dt * 0.28;
+        inst.protostarCocoonMesh.rotation.z -= dt * 0.24;
+        inst.protostarHaloMesh.quaternion.copy(this.camera.quaternion);
 
         const coreU = inst.protostarCoreMat.uniforms as ProtostarCoreUniforms;
+        const haloU = inst.protostarHaloMat.uniforms as ProtostarHaloUniforms;
         const cocoonU = inst.protostarCocoonMat.uniforms as ProtostarCocoonUniforms;
         const jetU = inst.protostarJetMat.uniforms as ProtostarJetUniforms;
 
         coreU.uTime.value = this.elapsedSec;
+        haloU.uTime.value = this.elapsedSec;
         cocoonU.uTime.value = this.elapsedSec;
         jetU.uTime.value = this.elapsedSec;
 
-        const targetProtoInt = isFocused ? 1.45 : 1.0;
+        const targetProtoInt = isFocused ? 1.56 : 1.05;
         coreU.uIntensity.value += (targetProtoInt - coreU.uIntensity.value) * lerpRate;
+        haloU.uIntensity.value += (targetProtoInt - haloU.uIntensity.value) * lerpRate;
         cocoonU.uIntensity.value += (targetProtoInt - cocoonU.uIntensity.value) * lerpRate;
         jetU.uIntensity.value += (targetProtoInt - jetU.uIntensity.value) * lerpRate;
       }
