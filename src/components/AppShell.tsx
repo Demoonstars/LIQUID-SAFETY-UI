@@ -110,6 +110,14 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
     triggerRef.current?.focus();
   };
 
+  const handleScrollTop = () => {
+    experienceBus.emit('uiSound', 'click');
+    window.scrollTo({
+      top: 0,
+      behavior: effective.reducedMotion ? 'auto' : 'smooth',
+    });
+  };
+
   const isHome = location.pathname === '/';
   const transitionStyle: CSSProperties | undefined = transitionState
     ? ({ '--transition-accent': DIRECTION_ACCENTS[transitionState.directionId] } as CSSProperties)
@@ -284,9 +292,52 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
       </main>
 
       <footer className="app-footer no-print">
-        <div className="container">
-          SAFETY UNIVERSE — КОД БЕЗОПАСНОСТИ · v0.7 SOLARIS GENESIS (локальный ознакомительный
-          режим, персональные данные не собираются).
+        <div className="container footer-console">
+          <div className="footer-brand-block">
+            <BrandLogo size={30} />
+            <div className="footer-brand-copy">
+              <span className="footer-brand-title">SAFETY UNIVERSE — КОД БЕЗОПАСНОСТИ</span>
+              <span className="footer-brand-note">
+                Локальный ознакомительный режим · Персональные данные не собираются
+              </span>
+            </div>
+          </div>
+
+          <div className="footer-telemetry" aria-label="Статус сборки платформы">
+            <span className="telemetry-chip telemetry-chip-live">
+              <span className="telemetry-beacon" aria-hidden="true" />
+              <span>v0.7 SOLARIS GENESIS · ТЕСТОВЫЙ КОНТУР</span>
+            </span>
+            <span className="telemetry-chip">
+              <span>ГРАФИКА: {effective.focusMode ? 'FOCUS' : effective.qualityTier}</span>
+            </span>
+          </div>
+
+          <div className="footer-actions">
+            <Link
+              to="/profile"
+              className="footer-link"
+              onMouseEnter={() => experienceBus.emit('uiSound', 'hover')}
+            >
+              Прогресс
+            </Link>
+            <Link
+              to="/settings"
+              className="footer-link"
+              onMouseEnter={() => experienceBus.emit('uiSound', 'hover')}
+            >
+              Настройки
+            </Link>
+            <button
+              type="button"
+              className="footer-top-btn"
+              onMouseEnter={() => experienceBus.emit('uiSound', 'hover')}
+              onClick={handleScrollTop}
+            >
+              <span>Наверх</span>
+              <span aria-hidden="true">↑</span>
+            </button>
+          </div>
         </div>
       </footer>
     </div>
