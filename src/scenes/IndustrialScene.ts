@@ -50,7 +50,6 @@ function createLampBeamConeMaterial(): THREE.ShaderMaterial {
       varying vec3 vViewDir;
 
       void main() {
-        // Плавное затухание сверху вниз и мягкие края конуса (без жёстких треугольных граней)
         float vertical = smoothstep(0.0, 0.55, vUv.y) * (1.0 - smoothstep(0.88, 1.0, vUv.y));
         float softEdge = pow(abs(dot(normalize(vNormal), normalize(vViewDir))), 1.35);
         float alpha = vertical * softEdge * uOpacity;
@@ -176,9 +175,9 @@ export class IndustrialScene implements SceneContract {
       return;
     }
 
+    this.rootGroup.clear();
     const owner = `scene:${this.id}`;
 
-    // 1. Текстуры кабинета: тёмное дерево, стена, металл, журналы и схема участка
     const woodTex = this.registry.acquire(
       'office:woodTex',
       owner,
@@ -236,7 +235,6 @@ export class IndustrialScene implements SceneContract {
       (t) => t.dispose(),
     );
 
-    // 2. Приглушённый свет тёмной комнаты + главный тёплый прожектор настольной лампы
     const roomAmbient = new THREE.HemisphereLight(0x3a5478, 0x090b10, 0.36);
     const windowRim = new THREE.DirectionalLight(0x5280b8, 0.42);
     windowRim.position.set(4.5, 4.2, -3.5);
@@ -248,7 +246,6 @@ export class IndustrialScene implements SceneContract {
     this.lampSpotLight.shadow.mapSize.set(1024, 1024);
     this.lampSpotLight.shadow.bias = -0.0004;
 
-    // Мягкий отражённый свет от столешницы вверх на страницы и каску
     const bounceLight = new THREE.PointLight(0xffb85c, 2.4, 4.5, 1.8);
     bounceLight.position.set(-0.15, 1.32, 0.15);
 
@@ -260,7 +257,6 @@ export class IndustrialScene implements SceneContract {
       bounceLight,
     );
 
-    // 3. Общие PBR-материалы кабинета
     const woodMat = this.registry.acquire(
       'office:woodMat',
       owner,
@@ -336,7 +332,6 @@ export class IndustrialScene implements SceneContract {
       (m) => m.dispose(),
     );
 
-    // 4. Комната: тёмный пол и задняя стена кабинета
     const roomFloorGeo = this.registry.acquire(
       'office:floorGeo',
       owner,
@@ -362,7 +357,6 @@ export class IndustrialScene implements SceneContract {
     backWall.receiveShadow = true;
     this.rootGroup.add(roomFloor, backWall);
 
-    // 5. Рабочий стол специалиста (широкая столешница, мягкий настольный бювар, металлические опоры)
     const deskTopGeo = this.registry.acquire(
       'office:deskTopGeo',
       owner,
@@ -403,19 +397,10 @@ export class IndustrialScene implements SceneContract {
 
     this.rootGroup.add(deskTop, blotter, leftLeg, rightLeg);
 
-    // 6. Эргономичное офисное кресло за столом (визуальный силуэт кабинета)
     this.buildOfficeChair(owner, leatherMat, darkMetalMat);
-
-    // 7. Шарнирная настольная лампа с тёплым плафоном, HDR-лампой и объёмным конусом света
     this.buildDeskLamp(owner, darkMetalMat, brassMat);
-
-    // 8. Центр внимания под лампой — Раскрытый «Журнал регистрации инструктажей» + стопка журналов + ручка
     this.buildSafetyJournals(owner, openJournalTex, coverIntroTex, coverSppTex, brassMat, leatherMat);
-
-    // 9. Три интерактивных объекта тренажёра на столе (схема, каска, планшет допуска)
     this.buildInteractiveDeskObjects(owner, planTex, darkMetalMat, brassMat);
-
-    // 10. Медленные золотые пылинки в луче настольной лампы
     this.rebuildDustMotes(profile);
 
     this.threeScene.add(this.rootGroup);
@@ -625,7 +610,6 @@ export class IndustrialScene implements SceneContract {
     brassMat: THREE.MeshStandardMaterial,
     leatherMat: THREE.MeshStandardMaterial,
   ): void {
-    // 1. Раскрытый «Журнал регистрации инструктажей» прямо под светом лампы
     const journalGroup = new THREE.Group();
     journalGroup.position.set(-0.04, 0.992, 0.06);
     journalGroup.rotation.y = 0.08;
@@ -667,7 +651,6 @@ export class IndustrialScene implements SceneContract {
     pages.position.y = 0.02;
     pages.receiveShadow = true;
 
-    // Красная ленточка-закладка
     const ribbonGeo = this.registry.acquire(
       'office:ribbonGeo',
       owner,
@@ -687,7 +670,6 @@ export class IndustrialScene implements SceneContract {
     const ribbon = new THREE.Mesh(ribbonGeo, ribbonMat);
     ribbon.position.set(0.01, 0.036, 0.04);
 
-    // Авторучка с латунным клипом, лежащая поверх журнала
     const penGeo = this.registry.acquire(
       'office:penGeo',
       owner,
@@ -703,7 +685,6 @@ export class IndustrialScene implements SceneContract {
     journalGroup.add(coverBack, pages, ribbon, pen);
     this.rootGroup.add(journalGroup);
 
-    // 2. Стопка закрытых журналов инструктажей слева-сзади на столе
     const bookGeo = this.registry.acquire(
       'office:closedBookGeo',
       owner,
@@ -750,7 +731,6 @@ export class IndustrialScene implements SceneContract {
     metalMat: THREE.MeshStandardMaterial,
     brassMat: THREE.MeshStandardMaterial,
   ): void {
-    // 1. Инженерная схема опасных зон участка (obj-barrier)
     const planGeo = this.registry.acquire(
       'office:planGeo',
       owner,
@@ -782,7 +762,6 @@ export class IndustrialScene implements SceneContract {
     this.planGroup.rotation.y = 0.22;
     this.rootGroup.add(this.planGroup);
 
-    // 2. Глянцевая защитная каска на краю стола (obj-helmet)
     const helmetDomeGeo = this.registry.acquire(
       'office:helmetDomeGeo',
       owner,
@@ -838,7 +817,6 @@ export class IndustrialScene implements SceneContract {
     this.helmetGroup.rotation.y = -0.62;
     this.rootGroup.add(this.helmetGroup);
 
-    // 3. Планшет связи с руководителем и наряда-допуска (obj-supervisor)
     const bodyGeo = this.registry.acquire(
       'office:tabletBodyGeo',
       owner,
@@ -929,7 +907,6 @@ export class IndustrialScene implements SceneContract {
         const pos = new Float32Array(count * 3);
         for (let i = 0; i < count; i += 1) {
           const i3 = i * 3;
-          // Пылинки сконцентрированы внутри конуса света над столом
           pos[i3] = -1.1 + Math.random() * 2.1;
           pos[i3 + 1] = 1.05 + Math.random() * 1.45;
           pos[i3 + 2] = -0.65 + Math.random() * 1.3;
@@ -1020,12 +997,10 @@ export class IndustrialScene implements SceneContract {
     const dt = deltaTimeSec * this.motionMultiplier;
     this.elapsedSec += dt;
 
-    // Живое едва заметное теплое «дыхание» лампы накаливания
     if (this.lampSpotLight) {
       this.lampSpotLight.intensity = 22 + Math.sin(this.elapsedSec * 2.1) * 0.65;
     }
 
-    // Медленное парение пылинок в световом луче
     if (this.dustPoints && dt > 0) {
       const attr = this.dustPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
       for (let i = 0; i < attr.count; i += 1) {
@@ -1081,6 +1056,7 @@ export class IndustrialScene implements SceneContract {
     if (this.state === 'DISPOSED') return;
     gsap.killTweensOf(this.cameraState);
     this.threeScene.remove(this.rootGroup);
+    this.rootGroup.clear();
     this.registry.releaseOwner(`scene:${this.id}`);
     this.lampSpotLight = null;
     this.lampBulbMat = null;
