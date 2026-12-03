@@ -1,6 +1,13 @@
 import type { QualityTier } from './preferences';
 
-export type SceneId = 'hub' | 'industrial' | 'fire' | 'electrical' | 'life' | 'resilience';
+export type SceneId =
+  | 'hub'
+  | 'industrial'
+  | 'fire'
+  | 'electrical'
+  | 'life'
+  | 'resilience'
+  | 'process';
 
 export type SceneLifecycleState =
   | 'UNLOADED'
