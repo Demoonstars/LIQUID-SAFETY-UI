@@ -16,12 +16,19 @@ interface StarStreak {
   color: string;
 }
 
-const ELEMENT_COLORS = ['#f0b23a', '#f46838', '#48b8ff', '#32d4be', '#7c8eff'] as const;
+const ELEMENT_COLORS = [
+  '#f0b23a',
+  '#f46838',
+  '#48b8ff',
+  '#32d4be',
+  '#7c8eff',
+  '#e05a9e',
+] as const;
 
 const ACT_LABELS = [
   'I · СБОРКА ЗВЁЗДНОЙ ПЫЛИ',
   'II · ЗАРОЖДЕНИЕ СОЛНЦА ЗНАНИЙ',
-  'III · ПЯТЬ НАПРАВЛЕНИЙ БЕЗОПАСНОСТИ',
+  'III · ШЕСТЬ НАПРАВЛЕНИЙ БЕЗОПАСНОСТИ',
   'IV · КОД БЕЗОПАСНОСТИ',
   'V · ПРОСТРАНСТВО ГОТОВО',
 ] as const;
@@ -145,7 +152,8 @@ export function PreloaderOverlay() {
 
     let width = window.innerWidth;
     let height = window.innerHeight;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const isCompact = width < 768;
+    const dpr = Math.min(window.devicePixelRatio || 1, isCompact ? 1.5 : 2);
 
     const resize = () => {
       width = window.innerWidth;
@@ -164,9 +172,10 @@ export function PreloaderOverlay() {
     const cxInit = width * 0.5;
     const cyInit = height * 0.34;
     const maxRadius = Math.hypot(width, height) * 0.56;
+    const streakCount = isCompact ? 168 : 312;
 
     const streaks: StarStreak[] = [];
-    for (let i = 0; i < 360; i += 1) {
+    for (let i = 0; i < streakCount; i += 1) {
       const angle = Math.random() * Math.PI * 2;
       const radius = 55 + Math.random() * maxRadius;
       const x = cxInit + Math.cos(angle) * radius;
@@ -176,8 +185,8 @@ export function PreloaderOverlay() {
         radius,
         prevX: x,
         prevY: y,
-        speed: 0.75 + Math.random() * 1.9,
-        size: 1.1 + Math.random() * 2.1,
+        speed: 0.75 + Math.random() * 1.85,
+        size: 1.1 + Math.random() * 2.0,
         color: ELEMENT_COLORS[i % ELEMENT_COLORS.length] ?? '#f0b85c',
       });
     }
@@ -243,11 +252,11 @@ export function PreloaderOverlay() {
           const orbitAlpha = Math.min(1, (timeP - 0.32) / 0.25);
           for (let k = 0; k < ELEMENT_COLORS.length; k += 1) {
             const col = ELEMENT_COLORS[k] ?? '#f0b85c';
-            const rx = 58 + k * 21 + ignition * 26;
+            const rx = 54 + k * 19 + ignition * 24;
             const ry = rx * 0.36;
             ctx.save();
             ctx.translate(cx, cy);
-            ctx.rotate(k * 0.62 + elapsed * 0.00055 * (k % 2 === 0 ? 1 : -1));
+            ctx.rotate(k * 0.54 + elapsed * 0.00055 * (k % 2 === 0 ? 1 : -1));
             ctx.strokeStyle = col;
             ctx.lineWidth = 1.25;
             ctx.globalAlpha = orbitAlpha * 0.52;
