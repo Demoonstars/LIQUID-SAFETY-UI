@@ -37,7 +37,7 @@ const MENU_LINKS: readonly MenuItemMeta[] = [
     label: 'Главная — Центр подготовки',
     tag: 'Стартовый узел',
     description:
-      'Обзор всех пяти направлений безопасности, интерактивная карта освоения и быстрый переход к обучению.',
+      'Обзор всех шести направлений безопасности, интерактивная карта освоения и быстрый переход к обучению.',
     accent: 'var(--accent-primary)',
   },
   {
@@ -92,7 +92,7 @@ const MENU_LINKS: readonly MenuItemMeta[] = [
     tag: 'Графика и доступность',
     description:
       'Управление уровнем графики WebGL, режимом FOCUS MODE, звуком, контрастностью и снижением движения.',
-    accent: 'var(--accent-primary)',
+    accent: 'var(--world-process)',
   },
 ];
 
@@ -102,6 +102,7 @@ const DIRECTION_ACCENTS: Readonly<Record<DirectionId, string>> = {
   'electrical-safety': 'var(--world-electrical)',
   'first-aid': 'var(--world-life)',
   'civil-defense': 'var(--world-resilience)',
+  'industrial-safety': 'var(--world-process)',
 };
 
 const DIRECTION_TO_SCENE: Readonly<Record<DirectionId, SceneId>> = {
@@ -110,6 +111,7 @@ const DIRECTION_TO_SCENE: Readonly<Record<DirectionId, SceneId>> = {
   'electrical-safety': 'electrical',
   'first-aid': 'life',
   'civil-defense': 'resilience',
+  'industrial-safety': 'process',
 };
 
 const SCENE_META: Readonly<
@@ -145,15 +147,20 @@ const SCENE_META: Readonly<
     subtitle: 'Загрузка сценариев действий при чрезвычайных ситуациях',
     accent: 'var(--world-resilience)',
   },
+  process: {
+    label: 'Промышленная безопасность',
+    subtitle: 'Загрузка модулей эксплуатации опасных производственных объектов',
+    accent: 'var(--world-process)',
+  },
 };
 
 function isLessonCompleted(record: LessonProgressRecord): boolean {
-  const raw = record as unknown as Record<string, unknown>;
-  if (typeof raw['completed'] === 'boolean') return raw['completed'];
-  if (typeof raw['isCompleted'] === 'boolean') return raw['isCompleted'];
-  if (typeof raw['status'] === 'string') return raw['status'] === 'completed';
-  if (typeof raw['completedAt'] === 'string') return raw['completedAt'].length > 0;
-  return false;
+  return (
+    record.status === 'completed' ||
+    record.status === 'verified' ||
+    record.status === 'assessment_passed' ||
+    record.selfCheckPassed
+  );
 }
 
 function resolveSceneForPath(pathname: string): SceneId | null {
@@ -395,6 +402,8 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
       document.documentElement.dataset.world = 'life';
     } else if (path.includes('civil-defense')) {
       document.documentElement.dataset.world = 'resilience';
+    } else if (path.includes('industrial-safety')) {
+      document.documentElement.dataset.world = 'process';
     } else {
       delete document.documentElement.dataset.world;
     }
@@ -768,7 +777,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
               )}
 
               <div className="menu-directions-panel">
-                <span className="menu-panel-kicker">Пять направлений безопасности</span>
+                <span className="menu-panel-kicker">Шесть направлений безопасности</span>
                 <ul className="menu-directions-list">
                   {ALL_DIRECTIONS.map((dir) => {
                     const isMastered = progressSummary.masteredDirections.has(dir.id);
