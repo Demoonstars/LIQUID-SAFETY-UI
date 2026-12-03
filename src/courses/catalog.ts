@@ -15,7 +15,26 @@ import type {
 } from '@/core/contracts/learning';
 import type { ScenarioSpec } from '@/core/contracts/scenario';
 
-export const ALL_DIRECTIONS: readonly Direction[] = DIRECTIONS;
+const INDUSTRIAL_SAFETY_DIRECTION: Direction = {
+  id: 'industrial-safety',
+  slug: 'industrial-safety',
+  title: 'Промышленная безопасность',
+  shortTitle: 'Промбезопасность',
+  worldTitle: '06 · ПРОМБЕЗОПАСНОСТЬ',
+  summary:
+    'Безопасная эксплуатация опасных производственных объектов, контроль технологических рисков, требования 116-ФЗ и действия персонала при инцидентах.',
+  sceneId: 'process',
+  accentToken: 'var(--world-process)',
+  order: 6,
+  isEnabled: false,
+};
+
+export const ALL_DIRECTIONS: readonly Direction[] = DIRECTIONS.some(
+  (d) => d.id === 'industrial-safety',
+)
+  ? DIRECTIONS
+  : [...DIRECTIONS, INDUSTRIAL_SAFETY_DIRECTION];
+
 export const ALL_COURSES: readonly Course[] = [OT_DEMO_COURSE];
 export const ALL_LESSONS: readonly Lesson[] = [OT_DEMO_LESSON];
 export const ALL_SCENARIOS: readonly ScenarioSpec[] = [OT_DEMO_SCENARIO];
@@ -37,7 +56,10 @@ export function getLessonById(id: string): Lesson | undefined {
   return ALL_LESSONS.find((l) => l.id === id);
 }
 
-export function getLessonBySlugs(courseSlug: string, lessonSlug: string): {
+export function getLessonBySlugs(
+  courseSlug: string,
+  lessonSlug: string,
+): {
   readonly course: Course;
   readonly lesson: Lesson;
 } | null {
