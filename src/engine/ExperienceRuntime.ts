@@ -25,6 +25,13 @@ export interface RuntimeCallbacks {
 const UI_BLOCKING_SELECTOR =
   'button, a, input, select, textarea, label, dialog, header, footer, .reading-surface, .panel, .notice-banner';
 
+function detectCoarsePointer(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(pointer: coarse)').matches;
+}
+
 function detectSoftwareWebGL(gl: WebGL2RenderingContext): boolean {
   try {
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
@@ -47,6 +54,7 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
   private readonly qualityManager: QualityManager;
   private readonly scenes = new Map<SceneId, SceneContract>();
   private readonly unsubscribers: Array<() => void> = [];
+  private readonly isCoarsePointer: boolean;
 
   private renderer: THREE.WebGLRenderer | null = null;
   private postPipeline: PostProcessingPipeline | null = null;
@@ -54,11 +62,17 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
   private isSoftwareRenderer = false;
   private rafId: number | null = null;
   private softTimerId: number | null = null;
+  private menuThrottleTimerId: number | null = null;
   private lastFrameTimeMs = 0;
   private pageHidden = false;
+  private menuFullyOpaque = false;
+  private isThrottledFrame = false;
   private motionAllowed = true;
   private lastHoveredObjectId: string | null = null;
   private readySignaledForScene: SceneId | null = null;
+  private lastWidth = 0;
+  private lastHeight = 0;
+  private lastDpr = 0;
 
   private currentTransitionId = 0;
   private activeAbortController: AbortController | null = null;
@@ -66,11 +80,11 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
   constructor(container: HTMLElement, initialTier: QualityTier, callbacks: RuntimeCallbacks) {
     this.container = container;
     this.callbacks = callbacks;
+    this.isCoarsePointer = detectCoarsePointer();
     this.qualityManager = new QualityManager(initialTier);
 
     this.initRenderer();
     this.registerScenes();
-    this.applyEnvironmentToScenes();
     this.bindEvents();
     this.bindBus();
   }
@@ -89,10 +103,19 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
       }
 
       const profile = this.qualityManager.getActiveProfile();
+      const deviceDpr = window.devicePixelRatio || 1;
+      const useAntialias =
+        !this.isSoftwareRenderer &&
+        profile.maxDpr > 1 &&
+        !(this.isCoarsePointer && deviceDpr >= 1.5);
+
       const renderer = new THREE.WebGLRenderer({
-        antialias: !this.isSoftwareRenderer && profile.maxDpr > 1,
+        antialias: useAntialias,
         alpha: false,
-        powerPreference: this.isSoftwareRenderer ? 'low-power' : 'high-performance',
+        depth: true,
+        stencil: false,
+        powerPreference:
+          this.isSoftwareRenderer || this.isCoarsePointer ? 'low-power' : 'high-performance',
       });
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -110,13 +133,10 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
 
       const width = Math.max(1, this.container.clientWidth || window.innerWidth);
       const height = Math.max(1, this.container.clientHeight || window.innerHeight);
-      const dpr = Math.min(window.devicePixelRatio || 1, profile.maxDpr);
+      const dpr = this.qualityManager.getEffectiveDpr(deviceDpr, this.isCoarsePointer);
 
-      if (!this.isSoftwareRenderer) {
-        this.envRenderTarget = createStudioEnvironment(renderer);
-      }
       this.postPipeline = new PostProcessingPipeline(renderer, width, height, dpr, profile);
-      this.handleResize();
+      this.applyResize(true);
     } catch {
       this.renderer = null;
       experienceBus.emit('sceneReady', { sceneId: null });
@@ -131,12 +151,14 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
     this.scenes.set('industrial', new IndustrialScene(this.registry));
   }
 
-  private applyEnvironmentToScenes(): void {
-    const tex = this.envRenderTarget?.texture ?? null;
-    for (const scene of this.scenes.values()) {
-      if (scene instanceof HubScene || scene instanceof IndustrialScene) {
-        scene.setEnvironmentMap(tex);
-      }
+  private ensureEnvironmentForScene(sceneId: SceneId): void {
+    if (sceneId !== 'industrial' || this.isSoftwareRenderer || !this.renderer) return;
+    if (!this.envRenderTarget) {
+      this.envRenderTarget = createStudioEnvironment(this.renderer);
+    }
+    const industrial = this.scenes.get('industrial');
+    if (industrial instanceof IndustrialScene) {
+      industrial.setEnvironmentMap(this.envRenderTarget.texture);
     }
   }
 
@@ -156,6 +178,24 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
         if (hub instanceof HubScene) hub.setMenuOpen(open);
         const industrial = this.scenes.get('industrial');
         if (industrial instanceof IndustrialScene) industrial.setMenuOpen(open);
+
+        if (this.menuThrottleTimerId !== null) {
+          window.clearTimeout(this.menuThrottleTimerId);
+          this.menuThrottleTimerId = null;
+        }
+
+        if (open) {
+          this.menuThrottleTimerId = window.setTimeout(() => {
+            this.menuThrottleTimerId = null;
+            this.menuFullyOpaque = true;
+          }, 680);
+        } else {
+          this.menuFullyOpaque = false;
+          if (!this.pageHidden && !this.contextLost && this.activeSceneId) {
+            this.stopLoop();
+            this.startLoop();
+          }
+        }
       }),
     );
   }
@@ -164,7 +204,9 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('scroll', this.onScroll, { passive: true });
     document.addEventListener('visibilitychange', this.onVisibilityEvent);
-    window.addEventListener('pointermove', this.onPointerMove, { passive: true });
+    if (!this.isCoarsePointer) {
+      window.addEventListener('pointermove', this.onPointerMove, { passive: true });
+    }
     window.addEventListener('click', this.onStageClick);
 
     const canvas = this.renderer?.domElement;
@@ -247,11 +289,25 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
   };
 
   private readonly handleResize = (): void => {
+    this.applyResize(false);
+  };
+
+  private applyResize(force: boolean): void {
     if (!this.renderer) return;
     const width = Math.max(1, this.container.clientWidth || window.innerWidth);
     const height = Math.max(1, this.container.clientHeight || window.innerHeight);
-    const profile = this.qualityManager.getActiveProfile();
-    const dpr = Math.min(window.devicePixelRatio || 1, profile.maxDpr);
+    const dpr = this.qualityManager.getEffectiveDpr(
+      window.devicePixelRatio || 1,
+      this.isCoarsePointer,
+    );
+
+    if (!force && width === this.lastWidth && height === this.lastHeight && dpr === this.lastDpr) {
+      return;
+    }
+
+    this.lastWidth = width;
+    this.lastHeight = height;
+    this.lastDpr = dpr;
 
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height, false);
@@ -260,11 +316,12 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
     for (const scene of this.scenes.values()) {
       scene.resize(width, height, dpr);
     }
-  };
+  }
 
   setQualityPreference(preference: QualityPreference, fallbackAutoTier: QualityTier): void {
     const safeAutoTier: QualityTier = this.isSoftwareRenderer ? 'LITE' : fallbackAutoTier;
     const profile = this.qualityManager.setPreference(preference, safeAutoTier);
+    this.qualityManager.consumeResolutionScaleChanged();
     this.applyProfileToRuntime(profile);
   }
 
@@ -303,9 +360,20 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
         !this.isSoftwareRenderer && profile.effects.dynamicShadows !== 'none';
     }
     this.postPipeline?.applyQuality(profile);
-    this.handleResize();
+    this.applyResize(true);
     for (const scene of this.scenes.values()) {
       scene.applyQuality(profile);
+    }
+  }
+
+  private precompileScene(scene: SceneContract): void {
+    if (!this.renderer || this.isSoftwareRenderer) return;
+    if (scene instanceof HubScene || scene instanceof IndustrialScene) {
+      try {
+        this.renderer.compile(scene.threeScene, scene.camera);
+      } catch {
+        return;
+      }
     }
   }
 
@@ -357,6 +425,8 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
         prev?.dispose();
       }
 
+      this.ensureEnvironmentForScene(sceneId);
+
       if (targetScene.state === 'UNLOADED' || targetScene.state === 'DISPOSED') {
         await targetScene.prepare(abortController.signal, profile);
       }
@@ -375,7 +445,9 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
       this.readySignaledForScene = null;
       targetScene.activate();
       this.onScroll();
-      this.handleResize();
+      this.applyResize(true);
+      this.precompileScene(targetScene);
+      this.lastFrameTimeMs = performance.now();
       this.startLoop();
     } catch {
       if (transitionId === this.currentTransitionId) {
@@ -408,24 +480,26 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
     }
     this.registry.disposeAll();
     this.envRenderTarget?.dispose();
+    this.envRenderTarget = null;
     this.postPipeline?.dispose();
+    this.lastWidth = 0;
+    this.lastHeight = 0;
+    this.lastDpr = 0;
 
     if (this.renderer) {
       const profile = this.qualityManager.getActiveProfile();
       const width = Math.max(1, this.container.clientWidth || window.innerWidth);
       const height = Math.max(1, this.container.clientHeight || window.innerHeight);
-      const dpr = Math.min(window.devicePixelRatio || 1, profile.maxDpr);
+      const dpr = this.qualityManager.getEffectiveDpr(
+        window.devicePixelRatio || 1,
+        this.isCoarsePointer,
+      );
 
-      this.envRenderTarget = this.isSoftwareRenderer
-        ? null
-        : createStudioEnvironment(this.renderer);
       this.postPipeline = new PostProcessingPipeline(this.renderer, width, height, dpr, profile);
     } else {
-      this.envRenderTarget = null;
       this.postPipeline = null;
     }
 
-    this.applyEnvironmentToScenes();
     this.activeSceneId = null;
 
     if (resumeTarget) {
@@ -443,6 +517,7 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
       }
     } else if (!this.contextLost && this.activeSceneId) {
       this.scenes.get(this.activeSceneId)?.resume();
+      this.lastFrameTimeMs = performance.now();
       this.startLoop();
     }
   }
@@ -466,7 +541,6 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
       this.renderer.render(threeScene, camera);
     }
 
-    // Сообщаем прелодеру, что первый реальный 3D-кадр уже скомпилирован и отрисован!
     if (this.activeSceneId && this.readySignaledForScene !== this.activeSceneId) {
       this.readySignaledForScene = this.activeSceneId;
       experienceBus.emit('sceneReady', { sceneId: this.activeSceneId });
@@ -492,14 +566,19 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
         return;
       }
 
-      const deltaMs = nowMs - this.lastFrameTimeMs;
+      const deltaMs = Math.max(0, nowMs - this.lastFrameTimeMs);
       this.lastFrameTimeMs = nowMs;
       const deltaSec = Math.min(deltaMs / 1000, 0.1);
 
-      const adjusted = this.qualityManager.recordFrame(deltaMs);
-      if (adjusted) {
-        this.applyProfileToRuntime(adjusted);
-        this.callbacks.onQualityAdjusted?.(adjusted.tier);
+      if (!this.isThrottledFrame && deltaMs > 0 && deltaMs < 1500) {
+        const adjusted = this.qualityManager.recordFrame(deltaMs);
+        if (adjusted) {
+          this.qualityManager.consumeResolutionScaleChanged();
+          this.applyProfileToRuntime(adjusted);
+          this.callbacks.onQualityAdjusted?.(adjusted.tier);
+        } else if (this.qualityManager.consumeResolutionScaleChanged()) {
+          this.applyResize(false);
+        }
       }
 
       const scene = this.scenes.get(this.activeSceneId);
@@ -517,6 +596,7 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
 
   private scheduleNextFrame(stepFrame: (nowMs: number) => void): void {
     if (this.isSoftwareRenderer) {
+      this.isThrottledFrame = true;
       this.softTimerId = window.setTimeout(() => {
         this.softTimerId = null;
         stepFrame(performance.now());
@@ -524,6 +604,26 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
       return;
     }
 
+    if (this.menuFullyOpaque) {
+      this.isThrottledFrame = true;
+      const idleDelayMs = this.isCoarsePointer ? 240 : 110;
+      this.softTimerId = window.setTimeout(() => {
+        this.softTimerId = null;
+        stepFrame(performance.now());
+      }, idleDelayMs);
+      return;
+    }
+
+    if (!this.motionAllowed && this.isCoarsePointer) {
+      this.isThrottledFrame = true;
+      this.softTimerId = window.setTimeout(() => {
+        this.softTimerId = null;
+        stepFrame(performance.now());
+      }, 66);
+      return;
+    }
+
+    this.isThrottledFrame = false;
     this.rafId = requestAnimationFrame((ts) => {
       this.rafId = null;
       stepFrame(ts);
@@ -543,6 +643,10 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
 
   destroy(): void {
     this.stopLoop();
+    if (this.menuThrottleTimerId !== null) {
+      window.clearTimeout(this.menuThrottleTimerId);
+      this.menuThrottleTimerId = null;
+    }
     this.activeAbortController?.abort();
 
     for (const unsub of this.unsubscribers) {
@@ -553,7 +657,9 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('scroll', this.onScroll);
     document.removeEventListener('visibilitychange', this.onVisibilityEvent);
-    window.removeEventListener('pointermove', this.onPointerMove);
+    if (!this.isCoarsePointer) {
+      window.removeEventListener('pointermove', this.onPointerMove);
+    }
     window.removeEventListener('click', this.onStageClick);
 
     const canvas = this.renderer?.domElement;
@@ -575,6 +681,9 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
 
     this.renderer?.dispose();
     this.renderer = null;
+    this.lastWidth = 0;
+    this.lastHeight = 0;
+    this.lastDpr = 0;
     this.container.replaceChildren();
   }
 }
