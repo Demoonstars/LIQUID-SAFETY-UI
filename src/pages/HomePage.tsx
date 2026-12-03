@@ -1,6 +1,6 @@
-import { useEffect, useRef, type CSSProperties, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, type CSSProperties, type MouseEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import type { Direction } from '@/core/contracts/learning';
+import type { Direction, DirectionId } from '@/core/contracts/learning';
 import { useAppState } from '@/core/state/AppStateContext';
 import { experienceBus } from '@/core/state/experienceBus';
 import { ALL_DIRECTIONS } from '@/courses/catalog';
@@ -16,6 +16,16 @@ export function HomePage() {
     Object.keys(snapshot.lessons).length > 0 ||
     snapshot.attempts.length > 0 ||
     Object.keys(snapshot.scenarios).length > 0;
+
+  const completedDirections = useMemo(() => {
+    const done = new Set<DirectionId>();
+    for (const attempt of snapshot.attempts) {
+      if (attempt.passed && attempt.assessmentId.includes('ot')) {
+        done.add('occupational-safety');
+      }
+    }
+    return done;
+  }, [snapshot.attempts]);
 
   useEffect(() => {
     return () => {
@@ -71,20 +81,20 @@ export function HomePage() {
     <div className="stack-lg">
       <section className="hero hero-stage" aria-labelledby="hero-heading">
         <div className="hero-content">
-          <div className="reveal-mask">
-            <span className="hero-eyebrow reveal-line">
-              Код безопасности · Платформа подготовки
+          <div className="reveal-line">
+            <span className="hero-eyebrow-pill">
+              <span className="hero-eyebrow-dot" aria-hidden="true" />
+              <span>Код безопасности · Платформа подготовки</span>
             </span>
           </div>
 
           <h1 id="hero-heading" className="hero-title">
-            <span className="reveal-mask">
-              <span className="reveal-line reveal-delay-1">Безопасность</span>
+            <span className="hero-line reveal-line reveal-delay-1">
+              <span className="hero-word-bright">Безопасность</span>
             </span>{' '}
-            <span className="reveal-mask">
-              <span className="reveal-line reveal-delay-2">
-                начинается со <span className="hero-highlight">знаний.</span>
-              </span>
+            <span className="hero-line reveal-line reveal-delay-2">
+              <span className="hero-word-bright">начинается со </span>
+              <span className="hero-highlight">знаний.</span>
             </span>
           </h1>
 
@@ -122,7 +132,10 @@ export function HomePage() {
             )}
           </div>
 
-          <div className="hero-meta-strip reveal-line reveal-delay-4" aria-label="Особенности платформы">
+          <div
+            className="hero-meta-strip reveal-line reveal-delay-4"
+            aria-label="Особенности платформы"
+          >
             <span className="hero-meta-item">
               <span className="hero-meta-dot" aria-hidden="true" />
               5 программ подготовки
@@ -159,16 +172,19 @@ export function HomePage() {
             </h2>
           </div>
           <span className="section-status-pill">
-            {effective.focusMode
-              ? 'FOCUS MODE активен'
-              : `Пять программ · Режим графики: ${effective.qualityTier}`}
+            <span className="status-beacon" aria-hidden="true" />
+            <span>
+              {effective.focusMode
+                ? 'FOCUS MODE активен'
+                : `Пять программ · Режим графики: ${effective.qualityTier}`}
+            </span>
           </span>
         </div>
 
         <div className="directions-grid-5">
-          {ALL_DIRECTIONS.map((dir, index) => {
+          {ALL_DIRECTIONS.map((dir) => {
             const cardStyle = { '--world-accent': dir.accentToken } as CSSProperties;
-            const indexLabel = String(index + 1).padStart(2, '0');
+            const isMastered = completedDirections.has(dir.id);
 
             return (
               <article
@@ -186,11 +202,17 @@ export function HomePage() {
               >
                 <div className="direction-card-head">
                   <span className={dir.isEnabled ? 'badge badge-world' : 'badge'}>
-                    {dir.isEnabled ? dir.worldTitle : `${dir.worldTitle} · Скоро`}
+                    <span className="badge-beacon" aria-hidden="true" />
+                    <span>{dir.isEnabled ? dir.worldTitle : `${dir.worldTitle} · Скоро`}</span>
                   </span>
-                  <span className="direction-index" aria-hidden="true">
-                    {indexLabel}
-                  </span>
+                  <span
+                    className={
+                      dir.isEnabled
+                        ? 'direction-orbit-glyph is-active'
+                        : 'direction-orbit-glyph'
+                    }
+                    aria-hidden="true"
+                  />
                 </div>
 
                 <h3 className="direction-card-title">{dir.title}</h3>
@@ -211,9 +233,12 @@ export function HomePage() {
                     </button>
                   )}
 
-                  <span className="direction-state-tag">
+                  <span
+                    className="direction-state-tag"
+                    data-mastered={isMastered ? 'true' : undefined}
+                  >
                     <span className="direction-state-dot" aria-hidden="true" />
-                    {dir.isEnabled ? 'Доступно' : 'В разработке'}
+                    {isMastered ? 'Тест пройден' : dir.isEnabled ? 'Доступно' : 'В разработке'}
                   </span>
                 </div>
               </article>
