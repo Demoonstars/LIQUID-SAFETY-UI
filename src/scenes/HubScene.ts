@@ -13,16 +13,26 @@ import {
   createBlackHoleDiskMaterial,
   createDeepSpaceNebulaMaterial,
   createGenesisStarMaterial,
+  createInfallParticleMaterial,
+  createMorphPulseMaterial,
   createPhotonRingMaterial,
+  createPlanetAtmosphereMaterial,
+  createPlanetRingMaterial,
   createPlanetSurfaceMaterial,
   createSolarFlareMaterial,
+  createSolarWindMaterial,
   createStarCoronaMaterial,
   type AccretionDiskUniforms,
   type DeepSpaceUniforms,
   type GenesisStarUniforms,
+  type InfallParticleUniforms,
+  type MorphPulseUniforms,
   type PhotonRingUniforms,
+  type PlanetAtmosphereUniforms,
+  type PlanetRingUniforms,
   type PlanetUniforms,
   type SolarFlareUniforms,
+  type SolarWindUniforms,
   type StarCoronaUniforms,
 } from '@/shaders/genesisShaders';
 
@@ -87,9 +97,20 @@ interface InfallParticle {
   orbitSpeed: number;
   yAmp: number;
   yPhase: number;
+  baseSize: number;
   state: 'orbit' | 'falling' | 'burning';
   burnTimer: number;
   burnOrigin: THREE.Vector3;
+}
+
+interface SolarWindParticle {
+  dirX: number;
+  dirY: number;
+  dirZ: number;
+  radius: number;
+  speed: number;
+  maxRadius: number;
+  baseSize: number;
 }
 
 interface DebrisParticle {
@@ -101,17 +122,23 @@ interface DebrisParticle {
 
 interface SingularityInstance {
   readonly meta: SingularityMeta;
+  readonly baseColor: THREE.Color;
   readonly root: THREE.Group;
   readonly blackHoleGroup: THREE.Group;
   readonly planetGroup: THREE.Group;
+  readonly einsteinRing: THREE.Mesh;
+  readonly morphPulseMesh: THREE.Mesh;
   readonly diskMat: THREE.ShaderMaterial;
   readonly einsteinMat: THREE.ShaderMaterial;
   readonly photonMat: THREE.ShaderMaterial;
   readonly planetMat: THREE.ShaderMaterial;
+  readonly planetAtmoMat: THREE.ShaderMaterial;
+  readonly planetRingMat: THREE.ShaderMaterial;
+  readonly morphPulseMat: THREE.ShaderMaterial;
   readonly debrisPoints: THREE.Points;
   readonly debrisList: DebrisParticle[];
   readonly curve: THREE.QuadraticBezierCurve3;
-  morph: number; // 0 = Чёрная дыра (тьма/неизучено), 1 = Живая планета (курс сдан!)
+  morph: number;
 }
 
 export class HubScene implements SceneContract {
@@ -134,7 +161,11 @@ export class HubScene implements SceneContract {
   private starMesh: THREE.Mesh | null = null;
   private accretionCloud: THREE.Points | null = null;
   private infallPoints: THREE.Points | null = null;
+  private infallMat: THREE.ShaderMaterial | null = null;
   private infallList: InfallParticle[] = [];
+  private solarWindPoints: THREE.Points | null = null;
+  private solarWindMat: THREE.ShaderMaterial | null = null;
+  private solarWindList: SolarWindParticle[] = [];
   private starfield: THREE.Points | null = null;
   private cometStream: THREE.Points | null = null;
   private cometStreamMat: THREE.PointsMaterial | null = null;
@@ -142,8 +173,14 @@ export class HubScene implements SceneContract {
   private readonly singularities = new Map<DirectionId, SingularityInstance>();
   private completedDirections = new Set<DirectionId>();
 
-  private targetAccentColor = new THREE.Color(DIRECTION_COLORS.neutral);
-  private currentAccentColor = new THREE.Color(DIRECTION_COLORS.neutral);
+  private readonly targetAccentColor = new THREE.Color(DIRECTION_COLORS.neutral);
+  private readonly currentAccentColor = new THREE.Color(DIRECTION_COLORS.neutral);
+  private readonly hotDebrisColor = new THREE.Color(0xfff7e8);
+  private readonly tmpColor = new THREE.Color();
+  private readonly tmpVec = new THREE.Vector3();
+  private readonly tmpQuat = new THREE.Quaternion();
+  private readonly zAxis = new THREE.Vector3(0, 0, 1);
+
   private highlightedDirection: DirectionId | null = null;
   private impactFlash = 0;
 
@@ -157,6 +194,7 @@ export class HubScene implements SceneContract {
     diveX: 0,
     diveY: 0,
     diveZ: 0,
+    fovOffset: 0,
     scrollProgress: 0,
   };
 
@@ -164,6 +202,7 @@ export class HubScene implements SceneContract {
   private pointerY = 0;
   private elapsedSec = 0;
   private motionMultiplier = 1;
+  private currentDpr = 1;
 
   constructor(registry: ResourceRegistry) {
     this.registry = registry;
@@ -179,9 +218,6 @@ export class HubScene implements SceneContract {
     this.cameraState.scrollProgress = Math.max(0, Math.min(1, progress));
   }
 
-  /**
-   * Синхронизация освоенных направлений: сданные направления превращают Чёрную дыру в Живую Планету!
-   */
   syncCompletedDirections(completed: ReadonlySet<DirectionId>): void {
     this.completedDirections = new Set(completed);
   }
@@ -209,22 +245,20 @@ export class HubScene implements SceneContract {
     }
   }
 
-  /**
-   * Кинематографический подлёт камеры прямо к выбранной Чёрной дыре (или Планете).
-   */
   triggerPortalDive(directionId: DirectionId): void {
     this.setHighlightedDirection(directionId);
     const inst = this.singularities.get(directionId);
     if (!inst) return;
 
-    gsap.killTweensOf(this.cameraState, 'diveX,diveY,diveZ');
+    gsap.killTweensOf(this.cameraState, 'diveX,diveY,diveZ,fovOffset');
     if (this.motionMultiplier > 0) {
       gsap.to(this.cameraState, {
-        diveX: inst.meta.pos[0] * 0.72,
-        diveY: inst.meta.pos[1] * 0.72,
-        diveZ: inst.meta.pos[2] - 4.4,
-        duration: 0.55,
-        ease: 'power2.in',
+        diveX: inst.meta.pos[0] * 0.84,
+        diveY: inst.meta.pos[1] * 0.84,
+        diveZ: inst.meta.pos[2] - 5.2,
+        fovOffset: 14,
+        duration: 0.56,
+        ease: 'power3.in',
       });
     }
   }
@@ -267,7 +301,6 @@ export class HubScene implements SceneContract {
 
     const owner = `scene:${this.id}`;
 
-    // 1. Космический купол с туманностью
     const skyGeo = this.registry.acquire(
       'genesis:skyGeo',
       owner,
@@ -286,15 +319,14 @@ export class HubScene implements SceneContract {
     );
     this.rootGroup.add(new THREE.Mesh(skyGeo, this.nebulaMat));
 
-    this.starLight = new THREE.PointLight(DIRECTION_COLORS.neutral, 4.6, 40, 1.25);
+    this.starLight = new THREE.PointLight(DIRECTION_COLORS.neutral, 4.8, 42, 1.25);
     this.rootGroup.add(this.starLight);
 
-    // 2. Живое Солнце + Тепловая корона + 6 протуберанцев (вспышки плазмы)
     const starGeo = this.registry.acquire(
       'genesis:starGeo',
       owner,
       'geometry',
-      65536,
+      81920,
       () => new THREE.IcosahedronGeometry(1.22, 5),
       (g) => g.dispose(),
     );
@@ -313,7 +345,7 @@ export class HubScene implements SceneContract {
       owner,
       'geometry',
       16384,
-      () => new THREE.SphereGeometry(2.15, 36, 36),
+      () => new THREE.SphereGeometry(2.28, 36, 36),
       (g) => g.dispose(),
     );
     this.coronaMat = this.registry.acquire(
@@ -330,10 +362,7 @@ export class HubScene implements SceneContract {
     this.buildSolarFlares(owner);
     this.rootGroup.add(this.starGroup);
 
-    // 3. Пять крупных Чёрных дыр с засасываемыми цветными астероидами и формой Планеты
     this.buildSingularities(owner);
-
-    // 4. Частицы: аккреционное облако, сгорающие 1-в-1 частицы, звёзды и кометный поток
     this.rebuildParticles(profile);
 
     this.threeScene.add(this.rootGroup);
@@ -342,27 +371,37 @@ export class HubScene implements SceneContract {
 
   private buildSolarFlares(owner: string): void {
     this.flareMaterials = [];
-    const flareCount = 6;
+    const flareCount = 8;
 
     for (let i = 0; i < flareCount; i += 1) {
-      const theta = (i / flareCount) * Math.PI * 2 + 0.35;
-      const tilt = (i % 2 === 0 ? 1 : -1) * (0.35 + (i % 3) * 0.25);
-      const span = 0.55;
-      const rSurf = 1.15;
-      const rApex = 1.65 + (i % 3) * 0.22;
+      const theta = (i / flareCount) * Math.PI * 2 + 0.28;
+      const lat = ((i % 4) - 1.5) * 0.34;
+      const span = 0.46 + (i % 3) * 0.1;
+      const rSurf = 1.14;
+      const rApex = 1.62 + (i % 3) * 0.24;
 
+      const cosLat = Math.cos(lat);
+      const yBase = Math.sin(lat) * rSurf;
       const p0 = new THREE.Vector3(
-        Math.cos(theta - span * 0.5) * rSurf,
-        Math.sin(tilt) * 0.45,
-        Math.sin(theta - span * 0.5) * rSurf,
+        Math.cos(theta - span * 0.5) * rSurf * cosLat,
+        yBase + 0.12,
+        Math.sin(theta - span * 0.5) * rSurf * cosLat,
       );
       const p3 = new THREE.Vector3(
-        Math.cos(theta + span * 0.5) * rSurf,
-        -Math.sin(tilt) * 0.35,
-        Math.sin(theta + span * 0.5) * rSurf,
+        Math.cos(theta + span * 0.5) * rSurf * cosLat,
+        yBase - 0.14,
+        Math.sin(theta + span * 0.5) * rSurf * cosLat,
       );
-      const p1 = p0.clone().normalize().multiplyScalar(rApex).add(new THREE.Vector3(0, 0.28, 0));
-      const p2 = p3.clone().normalize().multiplyScalar(rApex).add(new THREE.Vector3(0, -0.18, 0));
+      const p1 = p0
+        .clone()
+        .normalize()
+        .multiplyScalar(rApex)
+        .add(new THREE.Vector3(0, 0.24, 0));
+      const p2 = p3
+        .clone()
+        .normalize()
+        .multiplyScalar(rApex)
+        .add(new THREE.Vector3(0, -0.18, 0));
 
       const curve = new THREE.CubicBezierCurve3(p0, p1, p2, p3);
       const tubeGeo = this.registry.acquire(
@@ -370,7 +409,7 @@ export class HubScene implements SceneContract {
         owner,
         'geometry',
         4096,
-        () => new THREE.TubeGeometry(curve, 24, 0.036, 8, false),
+        () => new THREE.TubeGeometry(curve, 26, 0.032 + (i % 2) * 0.008, 8, false),
         (g) => g.dispose(),
       );
       const flareMat = this.registry.acquire(
@@ -378,7 +417,7 @@ export class HubScene implements SceneContract {
         owner,
         'material',
         512,
-        () => createSolarFlareMaterial(DIRECTION_COLORS.neutral, i * 1.37),
+        () => createSolarFlareMaterial(DIRECTION_COLORS.neutral, i * 1.17),
         (m) => m.dispose(),
       );
       this.flareMaterials.push(flareMat);
@@ -394,7 +433,7 @@ export class HubScene implements SceneContract {
       owner,
       'geometry',
       8192,
-      () => new THREE.SphereGeometry(0.46, 28, 28),
+      () => new THREE.SphereGeometry(0.46, 32, 32),
       (g) => g.dispose(),
     );
     const horizonMat = this.registry.acquire(
@@ -410,7 +449,7 @@ export class HubScene implements SceneContract {
       owner,
       'geometry',
       8192,
-      () => new THREE.SphereGeometry(0.57, 28, 28),
+      () => new THREE.SphereGeometry(0.56, 32, 32),
       (g) => g.dispose(),
     );
     const diskGeo = this.registry.acquire(
@@ -418,7 +457,7 @@ export class HubScene implements SceneContract {
       owner,
       'geometry',
       2048,
-      () => new THREE.PlaneGeometry(3.15, 3.15),
+      () => new THREE.PlaneGeometry(3.35, 3.35),
       (g) => g.dispose(),
     );
     const einsteinGeo = this.registry.acquire(
@@ -426,7 +465,15 @@ export class HubScene implements SceneContract {
       owner,
       'geometry',
       2048,
-      () => new THREE.PlaneGeometry(1.75, 1.75),
+      () => new THREE.PlaneGeometry(1.94, 1.94),
+      (g) => g.dispose(),
+    );
+    const morphPulseGeo = this.registry.acquire(
+      'genesis:morphPulseGeo',
+      owner,
+      'geometry',
+      2048,
+      () => new THREE.PlaneGeometry(3.5, 3.5),
       (g) => g.dispose(),
     );
     const planetGeo = this.registry.acquire(
@@ -434,15 +481,23 @@ export class HubScene implements SceneContract {
       owner,
       'geometry',
       16384,
-      () => new THREE.SphereGeometry(0.68, 32, 32),
+      () => new THREE.SphereGeometry(0.68, 36, 36),
+      (g) => g.dispose(),
+    );
+    const planetAtmoGeo = this.registry.acquire(
+      'genesis:planetAtmoGeo',
+      owner,
+      'geometry',
+      12288,
+      () => new THREE.SphereGeometry(0.81, 32, 32),
       (g) => g.dispose(),
     );
     const planetRingGeo = this.registry.acquire(
       'genesis:planetRingGeo',
       owner,
       'geometry',
-      4096,
-      () => new THREE.RingGeometry(0.92, 1.34, 48),
+      2048,
+      () => new THREE.PlaneGeometry(2.68, 2.68),
       (g) => g.dispose(),
     );
     const particleTex = this.registry.acquire(
@@ -458,7 +513,7 @@ export class HubScene implements SceneContract {
       const root = new THREE.Group();
       root.position.set(meta.pos[0], meta.pos[1], meta.pos[2]);
 
-      // --- Состояние 0: Гравитационная Чёрная дыра (тьма / неизученные риски) ---
+      const baseColor = new THREE.Color(meta.color);
       const blackHoleGroup = new THREE.Group();
       const horizon = new THREE.Mesh(horizonGeo, horizonMat);
 
@@ -477,51 +532,54 @@ export class HubScene implements SceneContract {
         owner,
         'material',
         1024,
-        () => createBlackHoleDiskMaterial(meta.color),
+        () => createBlackHoleDiskMaterial(meta.color, false),
         (m) => m.dispose(),
       );
       const diskMesh = new THREE.Mesh(diskGeo, diskMat);
       diskMesh.rotation.set(meta.tiltX, 0, meta.tiltZ);
 
-      // Второе вертикально искривлённое кольцо (эффект гравитационного линзирования Гаргантюа)
       const einsteinMat = this.registry.acquire(
         `genesis:bhEinsteinMat:${idx}`,
         owner,
         'material',
         1024,
-        () => createBlackHoleDiskMaterial(meta.color),
+        () => createBlackHoleDiskMaterial(meta.color, true),
         (m) => m.dispose(),
       );
       const einsteinRing = new THREE.Mesh(einsteinGeo, einsteinMat);
-      einsteinRing.rotation.set(0.12, 0, meta.tiltZ);
 
-      // 56 светящихся астероидов и обломков, засасываемых внутрь Чёрной дыры в цвете направления
-      const debrisCount = 56;
+      const debrisCount = 64;
       const debrisList: DebrisParticle[] = [];
       const debrisPos = new Float32Array(debrisCount * 3);
+      const debrisCol = new Float32Array(debrisCount * 3);
       for (let d = 0; d < debrisCount; d += 1) {
-        const radius = 0.56 + Math.random() * 1.65;
+        const radius = 0.56 + Math.random() * 1.72;
         const angle = Math.random() * Math.PI * 2;
-        const yOffset = (Math.random() - 0.5) * 0.42;
+        const yOffset = (Math.random() - 0.5) * 0.4;
         debrisList.push({
           angle,
           radius,
-          speed: 0.75 + Math.random() * 1.25,
+          speed: 0.78 + Math.random() * 1.28,
           yOffset,
         });
         debrisPos[d * 3] = Math.cos(angle) * radius;
         debrisPos[d * 3 + 1] = yOffset;
         debrisPos[d * 3 + 2] = Math.sin(angle) * radius;
+
+        debrisCol[d * 3] = baseColor.r;
+        debrisCol[d * 3 + 1] = baseColor.g;
+        debrisCol[d * 3 + 2] = baseColor.b;
       }
 
       const debrisGeo = this.registry.acquire(
         `genesis:bhDebrisGeo:${idx}`,
         owner,
         'geometry',
-        debrisCount * 12,
+        debrisCount * 24,
         () => {
           const g = new THREE.BufferGeometry();
           g.setAttribute('position', new THREE.BufferAttribute(debrisPos, 3));
+          g.setAttribute('color', new THREE.BufferAttribute(debrisCol, 3));
           return g;
         },
         (g) => g.dispose(),
@@ -534,10 +592,10 @@ export class HubScene implements SceneContract {
         () =>
           new THREE.PointsMaterial({
             map: particleTex,
-            color: meta.color,
-            size: 0.16,
+            size: 0.165,
+            vertexColors: true,
             transparent: true,
-            opacity: 0.92,
+            opacity: 0.94,
             depthWrite: false,
             blending: THREE.AdditiveBlending,
           }),
@@ -548,7 +606,6 @@ export class HubScene implements SceneContract {
 
       blackHoleGroup.add(horizon, photonShell, diskMesh, einsteinRing, debrisPoints);
 
-      // --- Состояние 1: Освоенная Живая Планета (открывается после сдачи теста!) ---
       const planetGroup = new THREE.Group();
       const planetMat = this.registry.acquire(
         `genesis:planetMat:${idx}`,
@@ -559,51 +616,74 @@ export class HubScene implements SceneContract {
         (m) => m.dispose(),
       );
       const planetMesh = new THREE.Mesh(planetGeo, planetMat);
+
+      const planetAtmoMat = this.registry.acquire(
+        `genesis:planetAtmoMat:${idx}`,
+        owner,
+        'material',
+        512,
+        () => createPlanetAtmosphereMaterial(meta.color),
+        (m) => m.dispose(),
+      );
+      const planetAtmo = new THREE.Mesh(planetAtmoGeo, planetAtmoMat);
+
       const planetRingMat = this.registry.acquire(
         `genesis:planetRingMat:${idx}`,
         owner,
         'material',
         512,
-        () =>
-          new THREE.MeshBasicMaterial({
-            color: meta.color,
-            transparent: true,
-            opacity: 0.42,
-            side: THREE.DoubleSide,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-          }),
+        () => createPlanetRingMaterial(meta.color),
         (m) => m.dispose(),
       );
       const planetRing = new THREE.Mesh(planetRingGeo, planetRingMat);
       planetRing.rotation.set(1.22, 0, meta.tiltZ);
 
-      planetGroup.add(planetMesh, planetRing);
-      planetGroup.scale.setScalar(0.001);
-      planetGroup.visible = false;
+      planetGroup.add(planetMesh, planetAtmo, planetRing);
 
-      root.add(blackHoleGroup, planetGroup);
+      const morphPulseMat = this.registry.acquire(
+        `genesis:morphPulseMat:${idx}`,
+        owner,
+        'material',
+        512,
+        () => createMorphPulseMaterial(meta.color),
+        (m) => m.dispose(),
+      );
+      const morphPulseMesh = new THREE.Mesh(morphPulseGeo, morphPulseMat);
+      morphPulseMesh.visible = false;
+
+      const initialMorph = this.completedDirections.has(meta.directionId) ? 1 : 0;
+      blackHoleGroup.visible = initialMorph < 0.82;
+      blackHoleGroup.scale.setScalar(initialMorph < 0.82 ? 1 : 0.001);
+      planetGroup.visible = initialMorph > 0.36;
+      planetGroup.scale.setScalar(initialMorph > 0.36 ? 1 : 0.001);
+
+      root.add(blackHoleGroup, planetGroup, morphPulseMesh);
       this.rootGroup.add(root);
 
       const start = new THREE.Vector3(0, 0, 0);
       const end = new THREE.Vector3(meta.pos[0], meta.pos[1], meta.pos[2]);
       const mid = new THREE.Vector3(
         meta.pos[0] * 0.5,
-        meta.pos[1] * 0.5 + 0.8,
-        meta.pos[2] * 0.45 + 0.6,
+        meta.pos[1] * 0.5 + 0.85,
+        meta.pos[2] * 0.45 + 0.65,
       );
       const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
 
-      const initialMorph = this.completedDirections.has(meta.directionId) ? 1 : 0;
       this.singularities.set(meta.directionId, {
         meta,
+        baseColor,
         root,
         blackHoleGroup,
         planetGroup,
+        einsteinRing,
+        morphPulseMesh,
         diskMat,
         einsteinMat,
         photonMat,
         planetMat,
+        planetAtmoMat,
+        planetRingMat,
+        morphPulseMat,
         debrisPoints,
         debrisList,
         curve,
@@ -626,7 +706,16 @@ export class HubScene implements SceneContract {
       this.registry.release('genesis:infallGeo', owner);
       this.registry.release('genesis:infallMat', owner);
       this.infallPoints = null;
+      this.infallMat = null;
       this.infallList = [];
+    }
+    if (this.solarWindPoints) {
+      this.starGroup.remove(this.solarWindPoints);
+      this.registry.release('genesis:solarWindGeo', owner);
+      this.registry.release('genesis:solarWindMat', owner);
+      this.solarWindPoints = null;
+      this.solarWindMat = null;
+      this.solarWindList = [];
     }
     if (this.starfield) {
       this.rootGroup.remove(this.starfield);
@@ -652,8 +741,7 @@ export class HubScene implements SceneContract {
       (t) => t.dispose(),
     );
 
-    // 1. Внешнее спиральное облако звёздной пыли
-    const accCount = Math.round(1400 * density);
+    const accCount = Math.round(1450 * density);
     const accGeo = this.registry.acquire(
       'genesis:accretionGeo',
       owner,
@@ -672,7 +760,7 @@ export class HubScene implements SceneContract {
         for (let i = 0; i < accCount; i += 1) {
           const i3 = i * 3;
           const t = Math.pow(Math.random(), 1.3);
-          const radius = 1.75 + t * 4.4;
+          const radius = 1.78 + t * 4.45;
           const arm = i % 3;
           const spinAngle = radius * 1.35 + (arm * Math.PI * 2) / 3 + (Math.random() - 0.5) * 1.1;
           const spreadY = (Math.random() - 0.5) * (0.28 + t * 0.72);
@@ -705,10 +793,10 @@ export class HubScene implements SceneContract {
       () =>
         new THREE.PointsMaterial({
           map: particleTex,
-          size: 0.13,
+          size: 0.125,
           vertexColors: true,
           transparent: true,
-          opacity: 0.68,
+          opacity: 0.64,
           depthWrite: false,
           blending: THREE.AdditiveBlending,
         }),
@@ -718,22 +806,26 @@ export class HubScene implements SceneContract {
     this.accretionCloud.rotation.set(0.32, 0, -0.18);
     this.starGroup.add(this.accretionCloud);
 
-    // 2. Постоянный пул орбитальных частиц (строго N частиц: часть падает в Солнце, сгорает вспышкой и тут же рождается заново!)
-    const infallCount = Math.max(40, Math.round(180 * density));
+    const infallCount = Math.max(48, Math.round(210 * density));
+    const initialFallers = Math.max(6, Math.round(infallCount * 0.085));
     const infallPos = new Float32Array(infallCount * 3);
     const infallCol = new Float32Array(infallCount * 3);
+    const infallSize = new Float32Array(infallCount);
+    const infallFlash = new Float32Array(infallCount);
     this.infallList = [];
 
     for (let i = 0; i < infallCount; i += 1) {
-      const radius = 1.9 + Math.random() * 3.8;
+      const radius = 1.95 + Math.random() * 4.1;
       const angle = Math.random() * Math.PI * 2;
-      const isInitialFaller = i < 14;
+      const baseSize = 0.22 + Math.random() * 0.22;
+      const isInitialFaller = i < initialFallers;
       const item: InfallParticle = {
         angle,
         radius,
-        orbitSpeed: 0.35 + Math.random() * 0.65,
-        yAmp: (Math.random() - 0.5) * 0.85,
+        orbitSpeed: 0.34 + Math.random() * 0.66,
+        yAmp: (Math.random() - 0.5) * 0.88,
         yPhase: Math.random() * Math.PI * 2,
+        baseSize,
         state: isInitialFaller ? 'falling' : 'orbit',
         burnTimer: 0,
         burnOrigin: new THREE.Vector3(),
@@ -746,45 +838,100 @@ export class HubScene implements SceneContract {
       infallPos[i3 + 2] = Math.sin(angle) * radius;
 
       infallCol[i3] = 1.0;
-      infallCol[i3 + 1] = 0.78;
-      infallCol[i3 + 2] = 0.42;
+      infallCol[i3 + 1] = 0.8;
+      infallCol[i3 + 2] = 0.46;
+      infallSize[i] = baseSize;
+      infallFlash[i] = 0;
     }
 
     const infallGeo = this.registry.acquire(
       'genesis:infallGeo',
       owner,
       'geometry',
-      infallCount * 24,
+      infallCount * 32,
       () => {
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.BufferAttribute(infallPos, 3));
-        g.setAttribute('color', new THREE.BufferAttribute(infallCol, 3));
+        g.setAttribute('aColor', new THREE.BufferAttribute(infallCol, 3));
+        g.setAttribute('aSize', new THREE.BufferAttribute(infallSize, 1));
+        g.setAttribute('aFlash', new THREE.BufferAttribute(infallFlash, 1));
         return g;
       },
       (g) => g.dispose(),
     );
-    const infallMat = this.registry.acquire(
+    this.infallMat = this.registry.acquire(
       'genesis:infallMat',
       owner,
       'material',
       512,
-      () =>
-        new THREE.PointsMaterial({
-          map: particleTex,
-          size: 0.24,
-          vertexColors: true,
-          transparent: true,
-          opacity: 0.95,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-        }),
+      () => createInfallParticleMaterial(),
       (m) => m.dispose(),
     );
-    this.infallPoints = new THREE.Points(infallGeo, infallMat);
+    (this.infallMat.uniforms as InfallParticleUniforms).uPixelRatio.value = this.currentDpr;
+    this.infallPoints = new THREE.Points(infallGeo, this.infallMat);
     this.starGroup.add(this.infallPoints);
 
-    // 3. Глубокое звёздное поле
-    const bgCount = Math.round(700 * density);
+    const windCount = Math.max(24, Math.round(110 * density));
+    const windPos = new Float32Array(windCount * 3);
+    const windAlpha = new Float32Array(windCount);
+    const windSize = new Float32Array(windCount);
+    this.solarWindList = [];
+
+    for (let i = 0; i < windCount; i += 1) {
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      const dirX = Math.sin(phi) * Math.cos(theta);
+      const dirY = Math.cos(phi);
+      const dirZ = Math.sin(phi) * Math.sin(theta);
+      const maxRadius = 4.2 + Math.random() * 2.6;
+      const radius = 1.38 + Math.random() * (maxRadius - 1.38);
+      const baseSize = 0.12 + Math.random() * 0.14;
+
+      this.solarWindList.push({
+        dirX,
+        dirY,
+        dirZ,
+        radius,
+        speed: 0.72 + Math.random() * 1.15,
+        maxRadius,
+        baseSize,
+      });
+
+      const i3 = i * 3;
+      windPos[i3] = dirX * radius;
+      windPos[i3 + 1] = dirY * radius;
+      windPos[i3 + 2] = dirZ * radius;
+      windAlpha[i] = 0.25;
+      windSize[i] = baseSize;
+    }
+
+    const windGeo = this.registry.acquire(
+      'genesis:solarWindGeo',
+      owner,
+      'geometry',
+      windCount * 20,
+      () => {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(windPos, 3));
+        g.setAttribute('aAlpha', new THREE.BufferAttribute(windAlpha, 1));
+        g.setAttribute('aSize', new THREE.BufferAttribute(windSize, 1));
+        return g;
+      },
+      (g) => g.dispose(),
+    );
+    this.solarWindMat = this.registry.acquire(
+      'genesis:solarWindMat',
+      owner,
+      'material',
+      512,
+      () => createSolarWindMaterial(DIRECTION_COLORS.neutral),
+      (m) => m.dispose(),
+    );
+    (this.solarWindMat.uniforms as SolarWindUniforms).uPixelRatio.value = this.currentDpr;
+    this.solarWindPoints = new THREE.Points(windGeo, this.solarWindMat);
+    this.starGroup.add(this.solarWindPoints);
+
+    const bgCount = Math.round(740 * density);
     const bgGeo = this.registry.acquire(
       'genesis:starfieldGeo',
       owner,
@@ -795,7 +942,7 @@ export class HubScene implements SceneContract {
         const pos = new Float32Array(bgCount * 3);
         for (let i = 0; i < bgCount; i += 1) {
           const i3 = i * 3;
-          const r = 18 + Math.random() * 42;
+          const r = 18 + Math.random() * 44;
           const theta = Math.random() * Math.PI * 2;
           const phi = Math.acos(2 * Math.random() - 1);
           pos[i3] = r * Math.sin(phi) * Math.cos(theta);
@@ -818,7 +965,7 @@ export class HubScene implements SceneContract {
           color: 0xdbe7ff,
           size: 0.12,
           transparent: true,
-          opacity: 0.62,
+          opacity: 0.64,
           depthWrite: false,
           blending: THREE.AdditiveBlending,
         }),
@@ -827,8 +974,7 @@ export class HubScene implements SceneContract {
     this.starfield = new THREE.Points(bgGeo, bgMat);
     this.rootGroup.add(this.starfield);
 
-    // 4. Кометный поток (активируется ТОЛЬКО при наведении на карточку направления)
-    const cometCount = 52;
+    const cometCount = 56;
     const cometGeo = this.registry.acquire(
       'genesis:cometGeo',
       owner,
@@ -866,8 +1012,11 @@ export class HubScene implements SceneContract {
     if (!this.infallPoints || this.infallList.length === 0) return;
 
     const posAttr = this.infallPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
-    const colAttr = this.infallPoints.geometry.getAttribute('color') as THREE.BufferAttribute;
+    const colAttr = this.infallPoints.geometry.getAttribute('aColor') as THREE.BufferAttribute;
+    const sizeAttr = this.infallPoints.geometry.getAttribute('aSize') as THREE.BufferAttribute;
+    const flashAttr = this.infallPoints.geometry.getAttribute('aFlash') as THREE.BufferAttribute;
 
+    const targetFallers = Math.max(6, Math.round(this.infallList.length * 0.085));
     let fallingCount = 0;
     for (const p of this.infallList) {
       if (p.state === 'falling') fallingCount += 1;
@@ -879,8 +1028,7 @@ export class HubScene implements SceneContract {
 
       if (p.state === 'orbit') {
         p.angle += dt * p.orbitSpeed * (2.6 / Math.max(1.5, p.radius));
-        // Держим стабильно ~14 частиц, спирально падающих в Солнце
-        if (fallingCount < 14 && Math.random() < dt * 0.45) {
+        if (fallingCount < targetFallers && Math.random() < dt * 0.48) {
           p.state = 'falling';
           fallingCount += 1;
         }
@@ -888,55 +1036,98 @@ export class HubScene implements SceneContract {
         const y = Math.sin(p.angle + p.yPhase) * p.yAmp;
         const z = Math.sin(p.angle) * p.radius;
         posAttr.setXYZ(i, x, y, z);
-        colAttr.setXYZ(i, 1.0, 0.78, 0.45);
+        colAttr.setXYZ(i, 1.0, 0.8, 0.46);
+        sizeAttr.setX(i, p.baseSize);
+        flashAttr.setX(i, 0);
       } else if (p.state === 'falling') {
-        // Ускоряющееся гравитационное падение в фотосферу
-        const pull = 0.85 + (4.5 - Math.min(4.5, p.radius)) * 0.55;
+        const pull = 0.88 + (4.5 - Math.min(4.5, p.radius)) * 0.58;
         p.radius -= dt * pull;
-        p.angle += dt * (p.orbitSpeed * 2.2 + 1.8 / Math.max(0.8, p.radius));
+        p.angle += dt * (p.orbitSpeed * 2.25 + 1.9 / Math.max(0.8, p.radius));
 
         const x = Math.cos(p.angle) * p.radius;
         const y = Math.sin(p.angle + p.yPhase) * p.yAmp * Math.min(1, p.radius / 2.8);
         const z = Math.sin(p.angle) * p.radius;
         posAttr.setXYZ(i, x, y, z);
 
-        // Разогрев частицы по мере приближения к Солнцу
-        const heat = 1 - Math.max(0, Math.min(1, (p.radius - 1.22) / 2.2));
-        colAttr.setXYZ(i, 1.0 + heat * 0.6, 0.72 + heat * 0.65, 0.35 + heat * 0.85);
+        const heat = 1 - Math.max(0, Math.min(1, (p.radius - 1.24) / 2.3));
+        colAttr.setXYZ(i, 1.0 + heat * 0.58, 0.74 + heat * 0.68, 0.38 + heat * 0.88);
+        sizeAttr.setX(i, p.baseSize * (1 + heat * 0.55));
+        flashAttr.setX(i, heat * 0.35);
 
         if (p.radius <= 1.24) {
           p.state = 'burning';
           p.burnTimer = 0;
           p.burnOrigin.set(x, y, z);
-          this.impactFlash = Math.min(1.0, this.impactFlash + 0.35);
+          this.impactFlash = Math.min(1.0, this.impactFlash + 0.38);
         }
       } else {
-        // Сгорание на поверхности звезды: яркая белая вспышка и мгновенное перерождение на внешней орбите (1-в-1!)
         p.burnTimer += dt;
-        const flareRatio = p.burnTimer / 0.28;
-        const burst = 1 + flareRatio * 0.16;
+        const flareRatio = Math.min(1, p.burnTimer / 0.32);
+        const flashEnvelope = Math.sin(flareRatio * Math.PI);
+        const burst = 1 + flareRatio * 0.14;
         posAttr.setXYZ(
           i,
           p.burnOrigin.x * burst,
           p.burnOrigin.y * burst,
           p.burnOrigin.z * burst,
         );
-        const glow = Math.max(0.2, 2.2 * (1 - flareRatio));
-        colAttr.setXYZ(i, glow, glow * 0.94, glow * 0.76);
+        const glow = 0.5 + 1.95 * flashEnvelope;
+        colAttr.setXYZ(i, glow, glow * 0.94, glow * 0.78);
+        sizeAttr.setX(i, p.baseSize * (1.2 + flashEnvelope * 2.85));
+        flashAttr.setX(i, flashEnvelope * 1.45);
 
-        if (p.burnTimer >= 0.28) {
-          // 1 сгорела -> ровно 1 родилась на внешней орбите (общее количество строго неизменно!)
+        if (p.burnTimer >= 0.32) {
           p.state = 'orbit';
           p.burnTimer = 0;
-          p.radius = 4.4 + Math.random() * 1.6;
+          p.radius = 4.5 + Math.random() * 1.8;
           p.angle = Math.random() * Math.PI * 2;
-          p.yAmp = (Math.random() - 0.5) * 0.9;
+          p.yAmp = (Math.random() - 0.5) * 0.92;
+
+          const rx = Math.cos(p.angle) * p.radius;
+          const ry = Math.sin(p.angle + p.yPhase) * p.yAmp;
+          const rz = Math.sin(p.angle) * p.radius;
+          posAttr.setXYZ(i, rx, ry, rz);
+          colAttr.setXYZ(i, 1.0, 0.8, 0.46);
+          sizeAttr.setX(i, p.baseSize);
+          flashAttr.setX(i, 0);
         }
       }
     }
 
     posAttr.needsUpdate = true;
     colAttr.needsUpdate = true;
+    sizeAttr.needsUpdate = true;
+    flashAttr.needsUpdate = true;
+  }
+
+  private updateSolarWind(dt: number): void {
+    if (!this.solarWindPoints || this.solarWindList.length === 0) return;
+
+    const posAttr = this.solarWindPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const alphaAttr = this.solarWindPoints.geometry.getAttribute('aAlpha') as THREE.BufferAttribute;
+    const sizeAttr = this.solarWindPoints.geometry.getAttribute('aSize') as THREE.BufferAttribute;
+
+    for (let i = 0; i < this.solarWindList.length; i += 1) {
+      const p = this.solarWindList[i];
+      if (!p) continue;
+
+      p.radius += dt * p.speed;
+      if (p.radius >= p.maxRadius) {
+        p.radius = 1.38 + Math.random() * 0.25;
+      }
+
+      const life = (p.radius - 1.38) / Math.max(0.5, p.maxRadius - 1.38);
+      const fadeIn = Math.min(1, life * 4.5);
+      const fadeOut = Math.pow(1 - Math.min(1, life), 1.4);
+
+      posAttr.setXYZ(i, p.dirX * p.radius, p.dirY * p.radius, p.dirZ * p.radius);
+      alphaAttr.setX(i, fadeIn * fadeOut * 0.52);
+      sizeAttr.setX(i, p.baseSize * (1 + life * 0.45));
+    }
+
+    posAttr.needsUpdate = true;
+    alphaAttr.needsUpdate = true;
+    sizeAttr.needsUpdate = true;
   }
 
   activate(): void {
@@ -945,6 +1136,11 @@ export class HubScene implements SceneContract {
       this.cameraState.diveX = 0;
       this.cameraState.diveY = 0;
       this.cameraState.diveZ = 0;
+      this.cameraState.fovOffset = 0;
+      if (this.camera.fov !== 42) {
+        this.camera.fov = 42;
+        this.camera.updateProjectionMatrix();
+      }
       gsap.killTweensOf(this.cameraState, 'entryOffsetZ');
       if (this.motionMultiplier > 0) {
         this.cameraState.entryOffsetZ = 2.2;
@@ -976,6 +1172,11 @@ export class HubScene implements SceneContract {
     this.cameraState.diveX = 0;
     this.cameraState.diveY = 0;
     this.cameraState.diveZ = 0;
+    this.cameraState.fovOffset = 0;
+    if (this.camera.fov !== 42) {
+      this.camera.fov = 42;
+      this.camera.updateProjectionMatrix();
+    }
     if (this.state === 'ACTIVE' || this.state === 'SUSPENDED') {
       this.state = 'READY';
     }
@@ -986,13 +1187,21 @@ export class HubScene implements SceneContract {
     this.rebuildParticles(profile);
   }
 
-  resize(width: number, height: number, _dpr: number): void {
+  resize(width: number, height: number, dpr: number): void {
     const safeHeight = Math.max(1, height);
+    this.currentDpr = Math.max(1, dpr);
     this.camera.aspect = width / safeHeight;
     const isPortrait = this.camera.aspect < 0.92;
     this.cameraState.baseZ = isPortrait ? 11.4 : 9.2;
     this.cameraState.desktopShiftX = isPortrait ? 0 : -1.85;
     this.camera.updateProjectionMatrix();
+
+    if (this.infallMat) {
+      (this.infallMat.uniforms as InfallParticleUniforms).uPixelRatio.value = this.currentDpr;
+    }
+    if (this.solarWindMat) {
+      (this.solarWindMat.uniforms as SolarWindUniforms).uPixelRatio.value = this.currentDpr;
+    }
   }
 
   update(deltaTimeSec: number): void {
@@ -1000,14 +1209,14 @@ export class HubScene implements SceneContract {
 
     const dt = deltaTimeSec * this.motionMultiplier;
     this.elapsedSec += dt;
-    this.impactFlash = Math.max(0, this.impactFlash - deltaTimeSec * 2.2);
+    this.impactFlash = Math.max(0, this.impactFlash - deltaTimeSec * 2.1);
 
     const lerpRate = Math.min(1, deltaTimeSec * 4.5);
     this.currentAccentColor.lerp(this.targetAccentColor, lerpRate);
 
     if (this.starLight) {
       this.starLight.color.copy(this.currentAccentColor);
-      this.starLight.intensity = 4.6 + this.impactFlash * 1.4;
+      this.starLight.intensity = 4.8 + this.impactFlash * 1.65;
     }
     if (this.nebulaMat) {
       const u = this.nebulaMat.uniforms as DeepSpaceUniforms;
@@ -1024,16 +1233,22 @@ export class HubScene implements SceneContract {
       const u = this.coronaMat.uniforms as StarCoronaUniforms;
       u.uTime.value = this.elapsedSec;
       u.uAccentColor.value.copy(this.currentAccentColor);
+      u.uImpactFlash.value = this.impactFlash;
+    }
+    if (this.solarWindMat) {
+      const u = this.solarWindMat.uniforms as SolarWindUniforms;
+      u.uColor.value.copy(this.currentAccentColor);
     }
 
     for (const fMat of this.flareMaterials) {
       const u = fMat.uniforms as SolarFlareUniforms;
       u.uTime.value = this.elapsedSec;
       u.uColor.value.copy(this.currentAccentColor);
+      u.uIntensity.value = 1.0 + this.impactFlash * 0.45;
     }
 
     if (this.starMesh) {
-      this.starMesh.rotation.y += dt * 0.14;
+      this.starMesh.rotation.y += dt * 0.13;
     }
     if (this.accretionCloud) {
       this.accretionCloud.rotation.y += dt * 0.08;
@@ -1043,95 +1258,8 @@ export class HubScene implements SceneContract {
     }
 
     this.updateInfallingParticles(dt);
+    this.updateSolarWind(dt);
 
-    // Обновление 5 Чёрных дыр (втягивание астероидов) и метаморфоза в Планеты после сдачи тестов
-    for (const [dirId, inst] of this.singularities.entries()) {
-      const isFocused = this.highlightedDirection === dirId;
-      const isMastered = this.completedDirections.has(dirId);
-      const targetMorph = isMastered ? 1 : 0;
-
-      inst.morph += (targetMorph - inst.morph) * Math.min(1, deltaTimeSec * 2.2);
-
-      // Преобразование Чёрной дыры -> Планеты
-      const bhScale = Math.max(0.001, 1 - inst.morph * 1.35);
-      inst.blackHoleGroup.visible = inst.morph < 0.82;
-      inst.blackHoleGroup.scale.setScalar(bhScale);
-
-      const planetScale = Math.max(0.001, (inst.morph - 0.35) / 0.65);
-      inst.planetGroup.visible = inst.morph > 0.36;
-      inst.planetGroup.scale.setScalar(Math.min(1, planetScale));
-      inst.planetGroup.rotation.y += dt * 0.25;
-
-      const pSurf = inst.planetMat.uniforms as PlanetUniforms;
-      pSurf.uTime.value = this.elapsedSec;
-
-      if (inst.blackHoleGroup.visible) {
-        const dUniforms = inst.diskMat.uniforms as AccretionDiskUniforms;
-        const eUniforms = inst.einsteinMat.uniforms as AccretionDiskUniforms;
-        const pUniforms = inst.photonMat.uniforms as PhotonRingUniforms;
-
-        const spinTime = this.elapsedSec * (isFocused ? 1.85 : 1.0);
-        dUniforms.uTime.value = spinTime;
-        eUniforms.uTime.value = spinTime * 0.85;
-
-        const targetInt = isFocused ? 1.65 : 0.92;
-        dUniforms.uIntensity.value += (targetInt - dUniforms.uIntensity.value) * lerpRate;
-        eUniforms.uIntensity.value += (targetInt * 0.65 - eUniforms.uIntensity.value) * lerpRate;
-        pUniforms.uIntensity.value += (targetInt - pUniforms.uIntensity.value) * lerpRate;
-
-        // Втягивание светящихся астероидов в горизонт событий (с мгновенным перерождением снаружи)
-        const dPos = inst.debrisPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
-        for (let d = 0; d < inst.debrisList.length; d += 1) {
-          const item = inst.debrisList[d];
-          if (!item) continue;
-          const pullRate = isFocused ? 0.72 : 0.38;
-          item.radius -= dt * pullRate * (1.2 / Math.max(0.45, item.radius));
-          item.angle += dt * item.speed * (1.5 / Math.max(0.45, item.radius));
-          if (item.radius <= 0.46) {
-            item.radius = 1.65 + Math.random() * 0.6;
-            item.angle = Math.random() * Math.PI * 2;
-          }
-          dPos.setXYZ(
-            d,
-            Math.cos(item.angle) * item.radius,
-            item.yOffset * Math.min(1, item.radius / 1.4),
-            Math.sin(item.angle) * item.radius,
-          );
-        }
-        dPos.needsUpdate = true;
-      }
-
-      const targetRootScale = isFocused ? 1.24 : 0.96;
-      const curScale = inst.root.scale.x;
-      inst.root.scale.setScalar(curScale + (targetRootScale - curScale) * lerpRate);
-    }
-
-    // Кометный поток к выбранной Чёрной дыре / Планете (невидим в покое)
-    if (this.cometStream && this.cometStreamMat) {
-      const activeSingularity = this.highlightedDirection
-        ? this.singularities.get(this.highlightedDirection) ?? null
-        : null;
-
-      const targetOpacity = activeSingularity ? 0.92 : 0;
-      this.cometStreamMat.opacity += (targetOpacity - this.cometStreamMat.opacity) * lerpRate;
-
-      if (activeSingularity && this.cometStreamMat.opacity > 0.02) {
-        this.cometStreamMat.color.setHex(activeSingularity.meta.color);
-        const posAttr = this.cometStream.geometry.getAttribute('position') as THREE.BufferAttribute;
-        const count = posAttr.count;
-        const pt = new THREE.Vector3();
-
-        for (let i = 0; i < count; i += 1) {
-          const t = (this.elapsedSec * 0.68 + i / count) % 1;
-          activeSingularity.curve.getPoint(t, pt);
-          const swirl = Math.sin(t * 14.0 + i) * 0.06 * (1 - t);
-          posAttr.setXYZ(i, pt.x + swirl, pt.y + swirl * 0.6, pt.z);
-        }
-        posAttr.needsUpdate = true;
-      }
-    }
-
-    // Камера: баланс левого заголовка, скролл-облёт и подлёт к выбранной Чёрной дыре
     const sp = this.cameraState.scrollProgress;
     const scrollCenterX = (1 - sp) * this.cameraState.desktopShiftX;
     const scrollLiftY = sp * 1.1;
@@ -1158,11 +1286,126 @@ export class HubScene implements SceneContract {
     this.camera.position.x += (targetX - this.camera.position.x) * lerpRate;
     this.camera.position.y += (targetY - this.camera.position.y) * lerpRate;
     this.camera.position.z += (targetZ - this.camera.position.z) * lerpRate;
+
+    const targetFov = 42 + this.cameraState.fovOffset;
+    if (Math.abs(this.camera.fov - targetFov) > 0.02) {
+      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, deltaTimeSec * 8);
+      this.camera.updateProjectionMatrix();
+    }
+
     this.camera.lookAt(
       scrollCenterX * 0.42 + this.cameraState.focusOffsetX * 0.55 + this.cameraState.diveX,
       0.1 + this.cameraState.focusOffsetY * 0.4 + this.cameraState.diveY,
       -sp * 0.8 + this.cameraState.diveZ * 0.35,
     );
+
+    for (const [dirId, inst] of this.singularities.entries()) {
+      const isFocused = this.highlightedDirection === dirId;
+      const isMastered = this.completedDirections.has(dirId);
+      const targetMorph = isMastered ? 1 : 0;
+
+      if (this.motionMultiplier > 0) {
+        inst.morph += (targetMorph - inst.morph) * Math.min(1, deltaTimeSec * 1.85);
+      } else {
+        inst.morph = targetMorph;
+      }
+
+      const bhScale = Math.max(0.001, 1 - inst.morph * 1.35);
+      inst.blackHoleGroup.visible = inst.morph < 0.82;
+      inst.blackHoleGroup.scale.setScalar(bhScale);
+
+      const planetScale = Math.max(0.001, (inst.morph - 0.32) / 0.68);
+      inst.planetGroup.visible = inst.morph > 0.33;
+      inst.planetGroup.scale.setScalar(Math.min(1, planetScale));
+      inst.planetGroup.rotation.y += dt * 0.24;
+
+      const isTransforming = inst.morph > 0.04 && inst.morph < 0.96;
+      inst.morphPulseMesh.visible = isTransforming;
+      if (isTransforming) {
+        inst.morphPulseMesh.quaternion.copy(this.camera.quaternion);
+        (inst.morphPulseMat.uniforms as MorphPulseUniforms).uProgress.value = inst.morph;
+      }
+
+      if (inst.planetGroup.visible) {
+        (inst.planetMat.uniforms as PlanetUniforms).uTime.value = this.elapsedSec;
+        const atmoU = inst.planetAtmoMat.uniforms as PlanetAtmosphereUniforms;
+        const ringU = inst.planetRingMat.uniforms as PlanetRingUniforms;
+        ringU.uTime.value = this.elapsedSec;
+        const targetPlanetGlow = isFocused ? 1.35 : 0.95;
+        atmoU.uIntensity.value += (targetPlanetGlow - atmoU.uIntensity.value) * lerpRate;
+        ringU.uIntensity.value += (targetPlanetGlow - ringU.uIntensity.value) * lerpRate;
+      }
+
+      if (inst.blackHoleGroup.visible) {
+        const dUniforms = inst.diskMat.uniforms as AccretionDiskUniforms;
+        const eUniforms = inst.einsteinMat.uniforms as AccretionDiskUniforms;
+        const pUniforms = inst.photonMat.uniforms as PhotonRingUniforms;
+
+        const spinTime = this.elapsedSec * (isFocused ? 1.9 : 1.0);
+        dUniforms.uTime.value = spinTime;
+        eUniforms.uTime.value = spinTime * 0.85;
+
+        this.tmpQuat.setFromAxisAngle(this.zAxis, inst.meta.tiltZ);
+        inst.einsteinRing.quaternion.copy(this.camera.quaternion).multiply(this.tmpQuat);
+
+        const targetInt = isFocused ? 1.68 : 0.94;
+        dUniforms.uIntensity.value += (targetInt - dUniforms.uIntensity.value) * lerpRate;
+        eUniforms.uIntensity.value += (targetInt * 0.78 - eUniforms.uIntensity.value) * lerpRate;
+        pUniforms.uIntensity.value += (targetInt - pUniforms.uIntensity.value) * lerpRate;
+
+        const dPos = inst.debrisPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+        const dCol = inst.debrisPoints.geometry.getAttribute('color') as THREE.BufferAttribute;
+        for (let d = 0; d < inst.debrisList.length; d += 1) {
+          const item = inst.debrisList[d];
+          if (!item) continue;
+          const pullRate = isFocused ? 0.78 : 0.4;
+          item.radius -= dt * pullRate * (1.22 / Math.max(0.45, item.radius));
+          item.angle += dt * item.speed * (1.58 / Math.max(0.45, item.radius));
+          if (item.radius <= 0.47) {
+            item.radius = 1.72 + Math.random() * 0.62;
+            item.angle = Math.random() * Math.PI * 2;
+          }
+          dPos.setXYZ(
+            d,
+            Math.cos(item.angle) * item.radius,
+            item.yOffset * Math.min(1, item.radius / 1.4),
+            Math.sin(item.angle) * item.radius,
+          );
+          const heat = 1 - Math.max(0, Math.min(1, (item.radius - 0.48) / 1.35));
+          this.tmpColor.copy(inst.baseColor).lerp(this.hotDebrisColor, heat * 0.78);
+          dCol.setXYZ(d, this.tmpColor.r, this.tmpColor.g, this.tmpColor.b);
+        }
+        dPos.needsUpdate = true;
+        dCol.needsUpdate = true;
+      }
+
+      const targetRootScale = isFocused ? 1.24 : 0.96;
+      const curScale = inst.root.scale.x;
+      inst.root.scale.setScalar(curScale + (targetRootScale - curScale) * lerpRate);
+    }
+
+    if (this.cometStream && this.cometStreamMat) {
+      const activeSingularity = this.highlightedDirection
+        ? this.singularities.get(this.highlightedDirection) ?? null
+        : null;
+
+      const targetOpacity = activeSingularity ? 0.94 : 0;
+      this.cometStreamMat.opacity += (targetOpacity - this.cometStreamMat.opacity) * lerpRate;
+
+      if (activeSingularity && this.cometStreamMat.opacity > 0.02) {
+        this.cometStreamMat.color.setHex(activeSingularity.meta.color);
+        const posAttr = this.cometStream.geometry.getAttribute('position') as THREE.BufferAttribute;
+        const count = posAttr.count;
+
+        for (let i = 0; i < count; i += 1) {
+          const t = (this.elapsedSec * 0.68 + i / count) % 1;
+          activeSingularity.curve.getPoint(t, this.tmpVec);
+          const swirl = Math.sin(t * 14.0 + i) * 0.06 * (1 - t);
+          posAttr.setXYZ(i, this.tmpVec.x + swirl, this.tmpVec.y + swirl * 0.6, this.tmpVec.z);
+        }
+        posAttr.needsUpdate = true;
+      }
+    }
   }
 
   dispose(): void {
@@ -1178,7 +1421,11 @@ export class HubScene implements SceneContract {
     this.starMesh = null;
     this.accretionCloud = null;
     this.infallPoints = null;
+    this.infallMat = null;
     this.infallList = [];
+    this.solarWindPoints = null;
+    this.solarWindMat = null;
+    this.solarWindList = [];
     this.starfield = null;
     this.cometStream = null;
     this.cometStreamMat = null;
