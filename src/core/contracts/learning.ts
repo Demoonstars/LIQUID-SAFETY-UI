@@ -3,7 +3,8 @@ export type DirectionId =
   | 'fire-safety'
   | 'electrical-safety'
   | 'first-aid'
-  | 'civil-defense';
+  | 'civil-defense'
+  | 'industrial-safety';
 
 export type LegalUsageMode = 'informational' | 'corporate' | 'regulated';
 
@@ -41,7 +42,7 @@ export interface Direction {
   readonly shortTitle: string;
   readonly worldTitle: string;
   readonly summary: string;
-  readonly sceneId: 'industrial' | 'fire' | 'electrical' | 'life' | 'resilience';
+  readonly sceneId: 'industrial' | 'fire' | 'electrical' | 'life' | 'resilience' | 'process';
   readonly accentToken: string;
   readonly order: number;
   readonly isEnabled: boolean;
@@ -64,7 +65,10 @@ export interface Lesson {
   readonly title: string;
   readonly durationMinutes: number;
   readonly learningObjective: string;
-  readonly explanation: ReadonlyArray<{ readonly heading: string; readonly paragraphs: readonly string[] }>;
+  readonly explanation: ReadonlyArray<{
+    readonly heading: string;
+    readonly paragraphs: readonly string[];
+  }>;
   readonly demonstration: {
     readonly title: string;
     readonly steps: readonly string[];
@@ -80,7 +84,6 @@ export interface Lesson {
     readonly analysis: string;
     readonly takeaway: string;
   };
-  /** Сноска для обобщённых программ: что уточняется на месте в конкретной организации */
   readonly organizationScopeNote?: string;
   readonly selfCheck: LessonSelfCheck;
   readonly keyTakeaways: readonly string[];
