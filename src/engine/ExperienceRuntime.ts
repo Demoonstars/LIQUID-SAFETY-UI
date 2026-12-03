@@ -58,6 +58,7 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
   private pageHidden = false;
   private motionAllowed = true;
   private lastHoveredObjectId: string | null = null;
+  private readySignaledForScene: SceneId | null = null;
 
   private currentTransitionId = 0;
   private activeAbortController: AbortController | null = null;
@@ -118,6 +119,7 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
       this.handleResize();
     } catch {
       this.renderer = null;
+      experienceBus.emit('sceneReady', { sceneId: null });
       this.callbacks.onFatalWebglFailure(
         'WebGL 2 недоступен в текущем браузере. Платформа переведена в стабильный статический режим.',
       );
@@ -281,6 +283,13 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
     }
   }
 
+  syncCompletedDirections(completed: ReadonlySet<DirectionId>): void {
+    const hub = this.scenes.get('hub');
+    if (hub instanceof HubScene) {
+      hub.syncCompletedDirections(completed);
+    }
+  }
+
   syncScenarioState(run: ScenarioRunState | null): void {
     const industrial = this.scenes.get('industrial');
     if (industrial instanceof IndustrialScene) {
@@ -301,7 +310,10 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
   }
 
   async requestScene(sceneId: SceneId | null): Promise<void> {
-    if (!this.renderer || this.contextLost) return;
+    if (!this.renderer || this.contextLost) {
+      experienceBus.emit('sceneReady', { sceneId: null });
+      return;
+    }
 
     this.currentTransitionId += 1;
     const transitionId = this.currentTransitionId;
@@ -319,11 +331,13 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
       this.activeSceneId = null;
       this.stopLoop();
       this.container.style.opacity = '0.2';
+      experienceBus.emit('sceneReady', { sceneId: null });
       return;
     }
 
     const targetScene = this.scenes.get(sceneId);
     if (!targetScene) {
+      experienceBus.emit('sceneReady', { sceneId: null });
       return;
     }
 
@@ -358,12 +372,14 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
       }
 
       this.activeSceneId = sceneId;
+      this.readySignaledForScene = null;
       targetScene.activate();
       this.onScroll();
       this.handleResize();
       this.startLoop();
     } catch {
       if (transitionId === this.currentTransitionId) {
+        experienceBus.emit('sceneReady', { sceneId: null });
         this.callbacks.onFatalWebglFailure(
           'Не удалось подготовить 3D-сцену. Переключено в статический режим без потери обучения.',
         );
@@ -448,6 +464,12 @@ export class ExperienceRuntime implements ExperienceRuntimeContract {
       this.postPipeline.render(threeScene, camera, deltaSec);
     } else {
       this.renderer.render(threeScene, camera);
+    }
+
+    // Сообщаем прелодеру, что первый реальный 3D-кадр уже скомпилирован и отрисован!
+    if (this.activeSceneId && this.readySignaledForScene !== this.activeSceneId) {
+      this.readySignaledForScene = this.activeSceneId;
+      experienceBus.emit('sceneReady', { sceneId: this.activeSceneId });
     }
   }
 
