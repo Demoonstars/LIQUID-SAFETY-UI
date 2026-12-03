@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { BrandLogo } from '@/components/BrandLogo';
 import { CustomCursor } from '@/components/CustomCursor';
 import { useAppState } from '@/core/state/AppStateContext';
 import { experienceBus } from '@/core/state/experienceBus';
@@ -49,7 +50,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
       if (timerId !== null) window.clearTimeout(timerId);
       timerId = window.setTimeout(() => {
         setTransitionLabel(null);
-      }, 620);
+      }, 680);
     });
 
     return () => {
@@ -92,6 +93,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
       {transitionLabel && (
         <div className="world-transition-veil no-print" aria-hidden="true">
           <div className="world-transition-card">
+            <BrandLogo size={54} />
             <span className="hero-eyebrow" style={{ justifyContent: 'center' }}>
               Переход к направлению
             </span>
@@ -103,7 +105,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
       <header className="app-header no-print">
         <div className="container header-inner">
           <Link to="/" className="brand-link">
-            <span className="brand-dot" aria-hidden="true" />
+            <BrandLogo size={38} />
             <span className="brand-stack">
               <span className="brand-main">SAFETY UNIVERSE</span>
               <span className="brand-sub">КОД БЕЗОПАСНОСТИ</span>
@@ -113,7 +115,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
           <div className="header-actions">
             <button
               type="button"
-              className="btn btn-ghost"
+              className="btn btn-ghost btn-nav-pill"
               aria-pressed={snapshot.preferences.soundEnabled}
               title="Атмосферное звуковое сопровождение"
               onClick={() => {
@@ -127,7 +129,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
 
             <button
               type="button"
-              className="btn btn-ghost"
+              className="btn btn-ghost btn-nav-pill"
               aria-pressed={snapshot.preferences.focusMode}
               title="Режим концентрации без 3D-декора и фоновой музыки"
               onClick={() => void updatePreferences({ focusMode: !snapshot.preferences.focusMode })}
@@ -135,14 +137,18 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
               {snapshot.preferences.focusMode ? 'FOCUS: ВКЛ' : 'FOCUS MODE'}
             </button>
 
-            <Link to="/settings" className="btn btn-ghost" title="Настройки графики и доступности">
+            <Link
+              to="/settings"
+              className="btn btn-ghost btn-nav-pill"
+              title="Настройки графики и доступности"
+            >
               Настройки
             </Link>
 
             <button
               ref={triggerRef}
               type="button"
-              className="btn"
+              className="btn btn-menu-trigger"
               aria-haspopup="dialog"
               aria-expanded={menuOpen}
               onClick={() => {
@@ -168,8 +174,11 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
         <div className="menu-inner">
           <div className="header-inner">
             <span id="fullscreen-menu-title" className="brand-link">
-              <span className="brand-dot" aria-hidden="true" />
-              НАВИГАЦИЯ — КОД БЕЗОПАСНОСТИ
+              <BrandLogo size={36} />
+              <span className="brand-stack">
+                <span className="brand-main">НАВИГАЦИЯ</span>
+                <span className="brand-sub">КОД БЕЗОПАСНОСТИ</span>
+              </span>
             </span>
             <button type="button" className="btn" onClick={handleCloseMenu}>
               Закрыть (Esc)
@@ -219,7 +228,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
 
       <footer className="app-footer no-print">
         <div className="container">
-          SAFETY UNIVERSE — КОД БЕЗОПАСНОСТИ · v0.6 GENESIS REFORGE (локальный ознакомительный
+          SAFETY UNIVERSE — КОД БЕЗОПАСНОСТИ · v0.7 SOLARIS GENESIS (локальный ознакомительный
           режим, персональные данные не собираются).
         </div>
       </footer>
