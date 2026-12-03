@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import {
+  audioManager,
+  type AudioPlaybackStatus,
+  type FrequencyBands,
+} from '@/audio/audioManager';
 import { BrandLogo } from '@/components/BrandLogo';
 import { CustomCursor } from '@/components/CustomCursor';
 import type { SceneId } from '@/core/contracts/engine';
@@ -33,7 +38,9 @@ const DIRECTION_TO_SCENE: Readonly<Record<DirectionId, SceneId>> = {
   'civil-defense': 'resilience',
 };
 
-const SCENE_META: Readonly<Record<SceneId, { readonly label: string; readonly subtitle: string; readonly accent: string }>> = {
+const SCENE_META: Readonly<
+  Record<SceneId, { readonly label: string; readonly subtitle: string; readonly accent: string }>
+> = {
   hub: {
     label: 'Центр подготовки',
     subtitle: 'Синхронизация орбитального пространства и навигации',
@@ -90,16 +97,21 @@ interface TransitionState {
 const MIN_TRANSITION_MS = 460;
 const MAX_TRANSITION_MS = 2200;
 const CLOSE_FADE_MS = 320;
+const REST_EQ_SCALE = 0.28;
 
 export function AppShell({ children }: { readonly children: ReactNode }) {
   const { effective, snapshot, storageNotice, updatePreferences, clearStorageNotice } = useAppState();
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [audioStatus, setAudioStatus] = useState<AudioPlaybackStatus>(() =>
+    audioManager.getPlaybackStatus(),
+  );
   const [transitionState, setTransitionState] = useState<TransitionState | null>(null);
 
   const headerRef = useRef<HTMLElement | null>(null);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const eqBarsRef = useRef<Array<HTMLSpanElement | null>>([null, null, null, null]);
   const transitionRef = useRef<TransitionState | null>(null);
   const closeDelayTimerRef = useRef<number | null>(null);
   const hideTimerRef = useRef<number | null>(null);
@@ -108,6 +120,62 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   const prevSceneRef = useRef<SceneId | null>(resolveSceneForPath(location.pathname));
 
   transitionRef.current = transitionState;
+
+  useEffect(() => {
+    return audioManager.subscribeStatus(setAudioStatus);
+  }, []);
+
+  useEffect(() => {
+    const bars = eqBarsRef.current;
+    const setBars = (s0: number, s1: number, s2: number, s3: number) => {
+      const vals = [s0, s1, s2, s3];
+      for (let i = 0; i < 4; i += 1) {
+        const el = bars[i];
+        if (el) {
+          el.style.transform = `scaleY(${vals[i]?.toFixed(3) ?? REST_EQ_SCALE})`;
+        }
+      }
+    };
+
+    if (audioStatus !== 'playing' || effective.reducedMotion || effective.focusMode) {
+      setBars(
+        audioStatus === 'playing' ? 0.55 : REST_EQ_SCALE,
+        audioStatus === 'playing' ? 0.85 : REST_EQ_SCALE,
+        audioStatus === 'playing' ? 0.65 : REST_EQ_SCALE,
+        audioStatus === 'playing' ? 0.45 : REST_EQ_SCALE,
+      );
+      return undefined;
+    }
+
+    const rawBands: FrequencyBands = [0, 0, 0, 0];
+    const smoothBands: FrequencyBands = [REST_EQ_SCALE, REST_EQ_SCALE, REST_EQ_SCALE, REST_EQ_SCALE];
+    let rafId = 0;
+
+    const tick = (nowMs: number) => {
+      const hasSpectrum = audioManager.sampleFrequencyBands(rawBands);
+      for (let i = 0; i < 4; i += 1) {
+        let target: number;
+        if (hasSpectrum) {
+          target = 0.22 + (rawBands[i] ?? 0) * 0.86;
+        } else {
+          const t = nowMs * 0.004;
+          const wave = Math.sin(t * (1.2 + i * 0.45) + i * 1.4) * 0.5 + 0.5;
+          target = 0.28 + wave * 0.52;
+        }
+        const prev = smoothBands[i] ?? REST_EQ_SCALE;
+        const rate = target > prev ? 0.42 : 0.18;
+        smoothBands[i] = prev + (target - prev) * rate;
+      }
+
+      setBars(smoothBands[0], smoothBands[1], smoothBands[2], smoothBands[3]);
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(rafId);
+    };
+  }, [audioStatus, effective.reducedMotion, effective.focusMode]);
 
   const clearTransitionTimers = useCallback(() => {
     if (closeDelayTimerRef.current !== null) {
@@ -149,7 +217,12 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   }, []);
 
   const startTransition = useCallback(
-    (meta: { readonly label: string; readonly subtitle: string; readonly accent: string; readonly expectedScene: SceneId | null }) => {
+    (meta: {
+      readonly label: string;
+      readonly subtitle: string;
+      readonly accent: string;
+      readonly expectedScene: SceneId | null;
+    }) => {
       clearTransitionTimers();
       const next: TransitionState = {
         label: meta.label,
@@ -312,6 +385,22 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
     triggerRef.current?.focus();
   };
 
+  const handleSoundToggle = () => {
+    if (snapshot.preferences.soundEnabled && audioStatus === 'awaiting-gesture') {
+      audioManager.unlockFromUserGesture();
+      experienceBus.emit('uiSound', 'click');
+      return;
+    }
+
+    const next = !snapshot.preferences.soundEnabled;
+    if (next) {
+      audioManager.setEnabled(true);
+      audioManager.unlockFromUserGesture();
+    }
+    void updatePreferences({ soundEnabled: next });
+    if (next) experienceBus.emit('uiSound', 'click');
+  };
+
   const handleScrollTop = () => {
     experienceBus.emit('uiSound', 'click');
     window.scrollTo({
@@ -319,6 +408,18 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
       behavior: effective.reducedMotion ? 'auto' : 'smooth',
     });
   };
+
+  const soundButtonLabel =
+    audioStatus === 'playing'
+      ? 'Звук: ВКЛ'
+      : audioStatus === 'awaiting-gesture'
+        ? 'Звук: ждёт клик'
+        : 'Звук: ВЫКЛ';
+
+  const soundButtonTitle =
+    audioStatus === 'awaiting-gesture'
+      ? 'Браузер ждёт нажатие для запуска музыки — кликните, чтобы включить звук'
+      : 'Атмосферное звуковое сопровождение';
 
   const isHome = location.pathname === '/';
   const transitionStyle: CSSProperties | undefined = transitionState
@@ -386,22 +487,18 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
               type="button"
               className="btn btn-ghost btn-nav-pill"
               aria-pressed={snapshot.preferences.soundEnabled}
-              data-sound-live={effective.soundActive ? 'true' : 'false'}
-              title="Атмосферное звуковое сопровождение"
+              data-sound-state={audioStatus}
+              title={soundButtonTitle}
               onMouseEnter={() => experienceBus.emit('uiSound', 'hover')}
-              onClick={() => {
-                const next = !snapshot.preferences.soundEnabled;
-                void updatePreferences({ soundEnabled: next });
-                if (next) experienceBus.emit('uiSound', 'click');
-              }}
+              onClick={handleSoundToggle}
             >
               <span className="sound-eq" aria-hidden="true">
-                <span />
-                <span />
-                <span />
-                <span />
+                <span ref={(el) => { eqBarsRef.current[0] = el; }} />
+                <span ref={(el) => { eqBarsRef.current[1] = el; }} />
+                <span ref={(el) => { eqBarsRef.current[2] = el; }} />
+                <span ref={(el) => { eqBarsRef.current[3] = el; }} />
               </span>
-              <span>{effective.soundActive ? 'Звук: ВКЛ' : 'Звук: ВЫКЛ'}</span>
+              <span>{soundButtonLabel}</span>
             </button>
 
             <button
