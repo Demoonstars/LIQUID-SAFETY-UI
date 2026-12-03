@@ -140,7 +140,7 @@ test.describe('SAFETY UNIVERSE — Вертикальный срез «Охра�
     expect(consoleErrors).toEqual([]);
   });
 
-  test('Вёрстка главной, бейджей с орбитальными глифами и футера не переполняет экран', async ({
+  test('Вёрстка главной, шести карточек направлений и футера не переполняет экран', async ({
     page,
   }) => {
     await page.goto('./#/');
@@ -148,7 +148,7 @@ test.describe('SAFETY UNIVERSE — Вертикальный срез «Охра�
 
     const layoutMetrics = await page.evaluate(() => {
       const overflow = document.documentElement.scrollWidth > window.innerWidth;
-      const cards = Array.from(document.querySelectorAll('.directions-grid-5 article'));
+      const cards = Array.from(document.querySelectorAll('.directions-grid-6 article'));
       const misalignedBadges = cards.filter((card) => {
         const badge = card.querySelector('.badge');
         const glyph = card.querySelector('.direction-orbit-glyph');
@@ -165,7 +165,7 @@ test.describe('SAFETY UNIVERSE — Вертикальный срез «Охра�
     });
 
     expect(layoutMetrics.overflow).toBe(false);
-    expect(layoutMetrics.cardsCount).toBe(5);
+    expect(layoutMetrics.cardsCount).toBe(6);
     expect(layoutMetrics.misalignedBadges).toBe(0);
     await expect(
       page.locator('footer.app-footer').getByText(/v0\.7 SOLARIS GENESIS/i),
