@@ -49,14 +49,14 @@ export function HomePage() {
       window.clearTimeout(navTimerRef.current);
     }
 
-    if (effective.decorativeMotionAllowed) {
+    if (effective.webglEnabled && effective.decorativeMotionAllowed) {
       experienceBus.emit('worldTransition', {
         directionId: dir.id,
         label: dir.title,
       });
       navTimerRef.current = window.setTimeout(() => {
         navigate(`/directions/${dir.slug}`);
-      }, 420);
+      }, 380);
     } else {
       navigate(`/directions/${dir.slug}`);
     }
@@ -167,7 +167,7 @@ export function HomePage() {
         <div className="section-bar">
           <div className="section-bar-heading">
             <span className="section-kicker">Каталог программ</span>
-            <h2 id="directions-heading" style={{ margin: 0 }}>
+            <h2 id="directions-heading" className="section-bar-title">
               Направления подготовки
             </h2>
           </div>
@@ -203,7 +203,9 @@ export function HomePage() {
                 <div className="direction-card-head">
                   <span className={dir.isEnabled ? 'badge badge-world' : 'badge'}>
                     <span className="badge-beacon" aria-hidden="true" />
-                    <span>{dir.isEnabled ? dir.worldTitle : `${dir.worldTitle} · Скоро`}</span>
+                    <span className="badge-label">
+                      {dir.isEnabled ? dir.worldTitle : `${dir.worldTitle} · Скоро`}
+                    </span>
                   </span>
                   <span
                     className={
@@ -212,7 +214,9 @@ export function HomePage() {
                         : 'direction-orbit-glyph'
                     }
                     aria-hidden="true"
-                  />
+                  >
+                    <span className="direction-orbit-sat" />
+                  </span>
                 </div>
 
                 <h3 className="direction-card-title">{dir.title}</h3>
