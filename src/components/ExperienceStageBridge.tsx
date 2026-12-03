@@ -1,7 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { audioManager } from '@/audio/audioManager';
 import type { SceneId } from '@/core/contracts/engine';
+import type { DirectionId } from '@/core/contracts/learning';
 import { useAppState } from '@/core/state/AppStateContext';
 import { experienceBus } from '@/core/state/experienceBus';
 import type { ExperienceRuntime } from '@/engine/ExperienceRuntime';
@@ -10,6 +11,7 @@ function resolveSceneForPath(pathname: string): SceneId | null {
   if (pathname === '/') return 'hub';
   if (
     pathname.startsWith('/directions/occupational-safety') ||
+    pathname.startsWith('/courses/workplace-risks-and-ppe') ||
     pathname.startsWith('/simulators/sim-ot')
   ) {
     return 'industrial';
@@ -39,7 +41,18 @@ export function ExperienceStageBridge() {
   const targetScene = resolveSceneForPath(location.pathname);
   const targetAudioScene = resolveAudioSceneForPath(location.pathname);
 
-  // 1. Глобальное управление аудио (единый синглтон, независимый от Three.js)
+  // Какие направления уже сданы (тест пройден успешно -> Чёрная дыра превращается в Планету!)
+  const completedDirections = useMemo(() => {
+    const done = new Set<DirectionId>();
+    for (const attempt of snapshot.attempts) {
+      if (attempt.passed && attempt.assessmentId.includes('ot')) {
+        done.add('occupational-safety');
+      }
+    }
+    return done;
+  }, [snapshot.attempts]);
+
+  // 1. Глобальный аудиодвижок (единый синглтон)
   useEffect(() => {
     const onVisibility = () => audioManager.setVisibilityHidden(document.hidden);
     document.addEventListener('visibilitychange', onVisibility);
@@ -72,7 +85,7 @@ export function ExperienceStageBridge() {
     void audioManager.setScene(targetAudioScene);
   }, [targetAudioScene]);
 
-  // 2. Изолированное управление 3D-движком (без гонок и призрачных экземпляров)
+  // 2. Изолированный 3D-движок: стартует сразу под прелодером, чтобы фон был готов на 100%
   useEffect(() => {
     let effectCancelled = false;
 
@@ -81,6 +94,7 @@ export function ExperienceStageBridge() {
         runtimeRef.current.destroy();
         runtimeRef.current = null;
       }
+      experienceBus.emit('sceneReady', { sceneId: null });
       return undefined;
     }
 
@@ -90,6 +104,7 @@ export function ExperienceStageBridge() {
 
       if (!runtimeRef.current) {
         if (targetScene === null || loadingRuntimeRef.current) {
+          experienceBus.emit('sceneReady', { sceneId: null });
           return;
         }
 
@@ -113,6 +128,7 @@ export function ExperienceStageBridge() {
       const rt = runtimeRef.current;
       rt.setQualityPreference(snapshot.preferences.qualityPreference, effective.qualityTier);
       rt.setMotionAllowed(effective.decorativeMotionAllowed);
+      rt.syncCompletedDirections(completedDirections);
       rt.syncScenarioState(snapshot.scenarios['sim-ot-zone-check'] ?? null);
       await rt.requestScene(targetScene);
     };
@@ -128,6 +144,7 @@ export function ExperienceStageBridge() {
     effective.decorativeMotionAllowed,
     snapshot.preferences.qualityPreference,
     snapshot.scenarios,
+    completedDirections,
     targetScene,
     updatePreferences,
   ]);
