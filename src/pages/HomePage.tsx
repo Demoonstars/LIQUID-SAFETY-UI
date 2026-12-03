@@ -100,8 +100,8 @@ export function HomePage() {
 
           <p className="hero-subtitle reveal-line reveal-delay-3">
             Интерактивная образовательная среда для формирования практических навыков охраны труда,
-            пожарной и электробезопасности, оказания первой помощи и действий при чрезвычайных
-            ситуациях.
+            пожарной, электро- и промышленной безопасности, оказания первой помощи и действий при
+            чрезвычайных ситуациях.
           </p>
 
           <div className="btn-row reveal-line reveal-delay-3">
@@ -138,7 +138,7 @@ export function HomePage() {
           >
             <span className="hero-meta-item">
               <span className="hero-meta-dot" aria-hidden="true" />
-              5 направлений подготовки
+              6 направлений подготовки
             </span>
             <span className="hero-meta-item">
               <span className="hero-meta-dot" aria-hidden="true" />
@@ -204,12 +204,12 @@ export function HomePage() {
             <span>
               {effective.focusMode
                 ? 'FOCUS MODE активен'
-                : `Пять направлений · Режим графики: ${effective.qualityTier}`}
+                : `Шесть направлений · Режим графики: ${effective.qualityTier}`}
             </span>
           </span>
         </div>
 
-        <div className="directions-grid-5">
+        <div className="directions-grid-6">
           {ALL_DIRECTIONS.map((dir) => {
             const cardStyle = { '--world-accent': dir.accentToken } as CSSProperties;
             const isMastered = completedDirections.has(dir.id);
