@@ -43,12 +43,21 @@ function detectSystemReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+function detectCoarsePointer(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia) return false;
+  return window.matchMedia('(pointer: coarse)').matches;
+}
+
 function resolveInitialAutoTier(): QualityTier {
   if (typeof window === 'undefined') return 'STATIC';
   const cores = navigator.hardwareConcurrency ?? 4;
+  const deviceMemory = (navigator as Navigator & { readonly deviceMemory?: number }).deviceMemory ?? 8;
+  const isCoarse = detectCoarsePointer();
   const isNarrow = window.innerWidth < 768;
-  if (cores <= 2) return 'LITE';
-  if (isNarrow || cores <= 4) return 'BALANCED';
+  const isTablet = isCoarse && window.innerWidth < 1200;
+
+  if (cores <= 2 || deviceMemory <= 2 || (isCoarse && cores <= 4)) return 'LITE';
+  if (isNarrow || isTablet || isCoarse || cores <= 4 || deviceMemory <= 4) return 'BALANCED';
   return 'HIGH';
 }
 
@@ -60,7 +69,10 @@ export function AppStateProvider({ children }: { readonly children: ReactNode })
 
   const [ready, setReady] = useState(false);
   const [storageNotice, setStorageNotice] = useState<string | null>(null);
-  const [systemReducedMotion, setSystemReducedMotion] = useState<boolean>(detectSystemReducedMotion);
+  const [systemReducedMotion, setSystemReducedMotion] = useState<boolean>(
+    detectSystemReducedMotion,
+  );
+  const [coarsePointer, setCoarsePointer] = useState<boolean>(detectCoarsePointer);
 
   useEffect(() => {
     let active = true;
@@ -75,7 +87,6 @@ export function AppStateProvider({ children }: { readonly children: ReactNode })
     });
 
     const unsubscribe = progressStore.subscribe((synced) => {
-      // Игнорируем отложенные события, пока идут локальные записи в этой вкладке
       if (pendingWritesRef.current === 0) {
         snapshotRef.current = synced;
         setSnapshot(synced);
@@ -90,14 +101,22 @@ export function AppStateProvider({ children }: { readonly children: ReactNode })
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return undefined;
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const onChange = () => setSystemReducedMotion(mq.matches);
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
+    const mqMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const mqCoarse = window.matchMedia('(pointer: coarse)');
+    const onMotionChange = () => setSystemReducedMotion(mqMotion.matches);
+    const onCoarseChange = () => setCoarsePointer(mqCoarse.matches);
+    mqMotion.addEventListener('change', onMotionChange);
+    mqCoarse.addEventListener('change', onCoarseChange);
+    return () => {
+      mqMotion.removeEventListener('change', onMotionChange);
+      mqCoarse.removeEventListener('change', onCoarseChange);
+    };
   }, []);
 
   const persist = useCallback(
-    (updater: (prev: StoredProgressSnapshot) => StoredProgressSnapshot): Promise<StorageWriteResult> => {
+    (
+      updater: (prev: StoredProgressSnapshot) => StoredProgressSnapshot,
+    ): Promise<StorageWriteResult> => {
       const nextSnapshot: StoredProgressSnapshot = {
         ...updater(snapshotRef.current),
         updatedAt: new Date().toISOString(),
@@ -207,6 +226,7 @@ export function AppStateProvider({ children }: { readonly children: ReactNode })
     const root = document.documentElement;
     root.dataset.focusMode = String(effective.focusMode);
     root.dataset.highContrast = String(effective.highContrast);
+    root.dataset.coarsePointer = String(coarsePointer);
     root.dataset.motion =
       snapshot.preferences.motionPreference === 'NONE'
         ? 'none'
@@ -217,6 +237,7 @@ export function AppStateProvider({ children }: { readonly children: ReactNode })
     effective.focusMode,
     effective.highContrast,
     effective.reducedMotion,
+    coarsePointer,
     snapshot.preferences.motionPreference,
   ]);
 
