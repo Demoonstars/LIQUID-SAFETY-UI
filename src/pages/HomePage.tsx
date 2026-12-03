@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, type CSSProperties, type MouseEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { Direction } from '@/core/contracts/learning';
 import { useAppState } from '@/core/state/AppStateContext';
@@ -10,6 +10,7 @@ const OT_DEMO_COURSE_SLUG = 'workplace-risks-and-ppe';
 export function HomePage() {
   const { snapshot, effective } = useAppState();
   const navigate = useNavigate();
+  const navTimerRef = useRef<number | null>(null);
 
   const hasProgress =
     Object.keys(snapshot.lessons).length > 0 ||
@@ -19,6 +20,9 @@ export function HomePage() {
   useEffect(() => {
     return () => {
       experienceBus.emit('directionHover', null);
+      if (navTimerRef.current !== null) {
+        window.clearTimeout(navTimerRef.current);
+      }
     };
   }, []);
 
@@ -31,17 +35,36 @@ export function HomePage() {
 
   const handleEnterDirection = (dir: Direction) => {
     experienceBus.emit('uiSound', 'click');
+    if (navTimerRef.current !== null) {
+      window.clearTimeout(navTimerRef.current);
+    }
+
     if (effective.decorativeMotionAllowed) {
       experienceBus.emit('worldTransition', {
         directionId: dir.id,
         label: dir.title,
       });
-      window.setTimeout(() => {
+      navTimerRef.current = window.setTimeout(() => {
         navigate(`/directions/${dir.slug}`);
-      }, 360);
+      }, 420);
     } else {
       navigate(`/directions/${dir.slug}`);
     }
+  };
+
+  const handleCardPointerMove = (event: MouseEvent<HTMLElement>) => {
+    if (!effective.decorativeMotionAllowed) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    event.currentTarget.style.setProperty('--pointer-x', `${x.toFixed(1)}px`);
+    event.currentTarget.style.setProperty('--pointer-y', `${y.toFixed(1)}px`);
+  };
+
+  const handleCardPointerLeave = (event: MouseEvent<HTMLElement>) => {
+    experienceBus.emit('directionHover', null);
+    event.currentTarget.style.setProperty('--pointer-x', '50%');
+    event.currentTarget.style.setProperty('--pointer-y', '0%');
   };
 
   return (
@@ -75,24 +98,51 @@ export function HomePage() {
             <Link
               to={`/courses/${OT_DEMO_COURSE_SLUG}`}
               className="btn btn-primary"
+              onMouseEnter={() => experienceBus.emit('uiSound', 'hover')}
               onClick={() => experienceBus.emit('uiSound', 'click')}
             >
               Начать обучение
             </Link>
-            <button type="button" className="btn" onClick={scrollToDirections}>
+            <button
+              type="button"
+              className="btn"
+              onMouseEnter={() => experienceBus.emit('uiSound', 'hover')}
+              onClick={scrollToDirections}
+            >
               Выбрать направление
             </button>
             {hasProgress && (
-              <Link to="/profile" className="btn btn-ghost">
+              <Link
+                to="/profile"
+                className="btn btn-ghost"
+                onMouseEnter={() => experienceBus.emit('uiSound', 'hover')}
+              >
                 Продолжить обучение
               </Link>
             )}
+          </div>
+
+          <div className="hero-meta-strip reveal-line reveal-delay-4" aria-label="Особенности платформы">
+            <span className="hero-meta-item">
+              <span className="hero-meta-dot" aria-hidden="true" />
+              5 программ подготовки
+            </span>
+            <span className="hero-meta-item">
+              <span className="hero-meta-dot" aria-hidden="true" />
+              Тренажёры и проверка знаний
+            </span>
+            <span className="hero-meta-item">
+              <span className="hero-meta-dot" aria-hidden="true" />
+              Доступно без WebGL
+            </span>
           </div>
         </div>
 
         <button type="button" className="scroll-cue no-print" onClick={scrollToDirections}>
           <span>К направлениям подготовки</span>
-          <span aria-hidden="true">↓</span>
+          <span className="scroll-cue-arrow" aria-hidden="true">
+            ↓
+          </span>
         </button>
       </section>
 
@@ -102,9 +152,12 @@ export function HomePage() {
         className="stack-md directions-section"
       >
         <div className="section-bar">
-          <h2 id="directions-heading" style={{ margin: 0 }}>
-            Направления подготовки
-          </h2>
+          <div className="section-bar-heading">
+            <span className="section-kicker">Каталог программ</span>
+            <h2 id="directions-heading" style={{ margin: 0 }}>
+              Направления подготовки
+            </h2>
+          </div>
           <span className="section-status-pill">
             {effective.focusMode
               ? 'FOCUS MODE активен'
@@ -113,43 +166,59 @@ export function HomePage() {
         </div>
 
         <div className="directions-grid-5">
-          {ALL_DIRECTIONS.map((dir) => (
-            <article
-              key={dir.id}
-              className="panel panel-accent panel-interactive"
-              style={{ ['--world-accent' as string]: dir.accentToken }}
-              onMouseEnter={() => {
-                experienceBus.emit('directionHover', dir.id);
-                experienceBus.emit('uiSound', 'hover');
-              }}
-              onMouseLeave={() => experienceBus.emit('directionHover', null)}
-              onFocus={() => experienceBus.emit('directionHover', dir.id)}
-              onBlur={() => experienceBus.emit('directionHover', null)}
-            >
-              <span className={dir.isEnabled ? 'badge badge-world' : 'badge'}>
-                {dir.isEnabled ? dir.worldTitle : `${dir.worldTitle} · Скоро`}
-              </span>
-              <h3 style={{ margin: 0 }}>{dir.title}</h3>
-              <p className="muted" style={{ margin: 0 }}>
-                {dir.summary}
-              </p>
-              <div style={{ marginTop: 'auto', paddingTop: '8px' }}>
-                {dir.isEnabled ? (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => handleEnterDirection(dir)}
-                  >
-                    Открыть направление
-                  </button>
-                ) : (
-                  <button type="button" className="btn" disabled>
-                    Подготовка программы
-                  </button>
-                )}
-              </div>
-            </article>
-          ))}
+          {ALL_DIRECTIONS.map((dir, index) => {
+            const cardStyle = { '--world-accent': dir.accentToken } as CSSProperties;
+            const indexLabel = String(index + 1).padStart(2, '0');
+
+            return (
+              <article
+                key={dir.id}
+                className="panel panel-accent panel-interactive"
+                style={cardStyle}
+                onMouseEnter={() => {
+                  experienceBus.emit('directionHover', dir.id);
+                  experienceBus.emit('uiSound', 'hover');
+                }}
+                onMouseMove={handleCardPointerMove}
+                onMouseLeave={handleCardPointerLeave}
+                onFocus={() => experienceBus.emit('directionHover', dir.id)}
+                onBlur={() => experienceBus.emit('directionHover', null)}
+              >
+                <div className="direction-card-head">
+                  <span className={dir.isEnabled ? 'badge badge-world' : 'badge'}>
+                    {dir.isEnabled ? dir.worldTitle : `${dir.worldTitle} · Скоро`}
+                  </span>
+                  <span className="direction-index" aria-hidden="true">
+                    {indexLabel}
+                  </span>
+                </div>
+
+                <h3 className="direction-card-title">{dir.title}</h3>
+                <p className="direction-card-summary">{dir.summary}</p>
+
+                <div className="direction-card-footer">
+                  {dir.isEnabled ? (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => handleEnterDirection(dir)}
+                    >
+                      Открыть направление
+                    </button>
+                  ) : (
+                    <button type="button" className="btn" disabled>
+                      Подготовка программы
+                    </button>
+                  )}
+
+                  <span className="direction-state-tag">
+                    <span className="direction-state-dot" aria-hidden="true" />
+                    {dir.isEnabled ? 'Доступно' : 'В разработке'}
+                  </span>
+                </div>
+              </article>
+            );
+          })}
         </div>
       </section>
     </div>
