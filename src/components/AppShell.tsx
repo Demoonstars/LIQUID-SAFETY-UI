@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   audioManager,
@@ -11,16 +19,82 @@ import type { SceneId } from '@/core/contracts/engine';
 import type { DirectionId } from '@/core/contracts/learning';
 import { useAppState } from '@/core/state/AppStateContext';
 import { experienceBus } from '@/core/state/experienceBus';
+import { ALL_DIRECTIONS } from '@/courses/catalog';
 
-const MENU_LINKS = [
-  { num: '01', to: '/', label: 'Главная — Центр подготовки' },
-  { num: '02', to: '/directions/occupational-safety', label: 'Охрана труда' },
-  { num: '03', to: '/courses/workplace-risks-and-ppe', label: 'Учебная программа' },
-  { num: '04', to: '/simulators/sim-ot-zone-check', label: 'Практический тренажёр' },
-  { num: '05', to: '/tests/test-ot-risks-ppe', label: 'Проверка знаний' },
-  { num: '06', to: '/profile', label: 'Личный кабинет и прогресс' },
-  { num: '07', to: '/settings', label: 'Настройки платформы' },
-] as const;
+interface MenuItemMeta {
+  readonly num: string;
+  readonly to: string;
+  readonly label: string;
+  readonly tag: string;
+  readonly description: string;
+  readonly accent: string;
+}
+
+const MENU_LINKS: readonly MenuItemMeta[] = [
+  {
+    num: '01',
+    to: '/',
+    label: 'Главная — Центр подготовки',
+    tag: 'Стартовый узел',
+    description:
+      'Обзор всех пяти направлений безопасности, интерактивная карта освоения и быстрый переход к обучению.',
+    accent: 'var(--accent-primary)',
+  },
+  {
+    num: '02',
+    to: '/directions/occupational-safety',
+    label: 'Охрана труда',
+    tag: 'Направление 01',
+    description:
+      'Базовая подготовка по выявлению рисков на рабочем месте, применению СИЗ и действиям до начала смены.',
+    accent: 'var(--world-industrial)',
+  },
+  {
+    num: '03',
+    to: '/courses/workplace-risks-and-ppe',
+    label: 'Учебные курсы и уроки',
+    tag: 'Теоретический блок',
+    description:
+      'Структурированные уроки с разбором требований, примерами и блоками уточнения локальной специфики организации.',
+    accent: 'var(--world-electrical)',
+  },
+  {
+    num: '04',
+    to: '/simulators/sim-ot-zone-check',
+    label: 'Практический тренажёр',
+    tag: 'Интерактивная практика',
+    description:
+      'Пошаговая отработка осмотра рабочей зоны, проверки СИЗ и остановки небезопасных работ в 3D или текстовом режиме.',
+    accent: 'var(--world-life)',
+  },
+  {
+    num: '05',
+    to: '/tests/test-ot-risks-ppe',
+    label: 'Проверка знаний',
+    tag: 'Итоговая самопроверка',
+    description:
+      'Тестирование с контролем критических ошибок безопасности, разбором ответов и фиксацией результата в профиле.',
+    accent: 'var(--world-fire)',
+  },
+  {
+    num: '06',
+    to: '/profile',
+    label: 'Личный кабинет и прогресс',
+    tag: 'Локальная статистика',
+    description:
+      'История прохождения уроков, тренажёров и тестов в браузере с экспортом и импортом прогресса в JSON.',
+    accent: 'var(--world-resilience)',
+  },
+  {
+    num: '07',
+    to: '/settings',
+    label: 'Настройки платформы',
+    tag: 'Графика и доступность',
+    description:
+      'Управление уровнем графики WebGL, режимом FOCUS MODE, звуком, контрастностью и снижением движения.',
+    accent: 'var(--accent-primary)',
+  },
+];
 
 const DIRECTION_ACCENTS: Readonly<Record<DirectionId, string>> = {
   'occupational-safety': 'var(--world-industrial)',
@@ -85,6 +159,16 @@ function resolveSceneForPath(pathname: string): SceneId | null {
   return null;
 }
 
+function resolveMenuIndexForPath(pathname: string): number {
+  const exact = MENU_LINKS.findIndex((item) => item.to === pathname);
+  if (exact !== -1) return exact;
+  if (pathname.startsWith('/courses/')) return 2;
+  if (pathname.startsWith('/simulators/')) return 3;
+  if (pathname.startsWith('/tests/')) return 4;
+  if (pathname.startsWith('/directions/')) return 1;
+  return 0;
+}
+
 interface TransitionState {
   readonly label: string;
   readonly subtitle: string;
@@ -102,6 +186,7 @@ const REST_EQ_SCALE = 0.28;
 export function AppShell({ children }: { readonly children: ReactNode }) {
   const { effective, snapshot, storageNotice, updatePreferences, clearStorageNotice } = useAppState();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [activeMenuIdx, setActiveMenuIdx] = useState(0);
   const [scrolled, setScrolled] = useState(false);
   const [audioStatus, setAudioStatus] = useState<AudioPlaybackStatus>(() =>
     audioManager.getPlaybackStatus(),
@@ -120,6 +205,22 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   const prevSceneRef = useRef<SceneId | null>(resolveSceneForPath(location.pathname));
 
   transitionRef.current = transitionState;
+
+  const progressSummary = useMemo(() => {
+    const completedLessons = Object.values(snapshot.lessons).filter((l) => l.completed).length;
+    const passedTests = snapshot.attempts.filter((a) => a.passed).length;
+    const masteredDirections = new Set<DirectionId>();
+    for (const attempt of snapshot.attempts) {
+      if (attempt.passed && attempt.assessmentId.includes('ot')) {
+        masteredDirections.add('occupational-safety');
+      }
+    }
+    return {
+      completedLessons,
+      passedTests,
+      masteredDirections,
+    };
+  }, [snapshot.lessons, snapshot.attempts]);
 
   useEffect(() => {
     return audioManager.subscribeStatus(setAudioStatus);
@@ -148,7 +249,12 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
     }
 
     const rawBands: FrequencyBands = [0, 0, 0, 0];
-    const smoothBands: FrequencyBands = [REST_EQ_SCALE, REST_EQ_SCALE, REST_EQ_SCALE, REST_EQ_SCALE];
+    const smoothBands: FrequencyBands = [
+      REST_EQ_SCALE,
+      REST_EQ_SCALE,
+      REST_EQ_SCALE,
+      REST_EQ_SCALE,
+    ];
     let rafId = 0;
 
     const tick = (nowMs: number) => {
@@ -374,11 +480,12 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
     if (!dialog) return;
 
     if (menuOpen && !dialog.open) {
+      setActiveMenuIdx(resolveMenuIndexForPath(location.pathname));
       dialog.showModal();
     } else if (!menuOpen && dialog.open) {
       dialog.close();
     }
-  }, [menuOpen]);
+  }, [menuOpen, location.pathname]);
 
   const handleCloseMenu = () => {
     setMenuOpen(false);
@@ -422,6 +529,11 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
       : 'Атмосферное звуковое сопровождение';
 
   const isHome = location.pathname === '/';
+  const currentMenuIdx = resolveMenuIndexForPath(location.pathname);
+  const previewItem = MENU_LINKS[activeMenuIdx] ?? MENU_LINKS[0];
+  const previewCardStyle = previewItem
+    ? ({ '--menu-accent': previewItem.accent } as CSSProperties)
+    : undefined;
   const transitionStyle: CSSProperties | undefined = transitionState
     ? ({ '--transition-accent': transitionState.accent } as CSSProperties)
     : undefined;
@@ -493,10 +605,26 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
               onClick={handleSoundToggle}
             >
               <span className="sound-eq" aria-hidden="true">
-                <span ref={(el) => { eqBarsRef.current[0] = el; }} />
-                <span ref={(el) => { eqBarsRef.current[1] = el; }} />
-                <span ref={(el) => { eqBarsRef.current[2] = el; }} />
-                <span ref={(el) => { eqBarsRef.current[3] = el; }} />
+                <span
+                  ref={(el) => {
+                    eqBarsRef.current[0] = el;
+                  }}
+                />
+                <span
+                  ref={(el) => {
+                    eqBarsRef.current[1] = el;
+                  }}
+                />
+                <span
+                  ref={(el) => {
+                    eqBarsRef.current[2] = el;
+                  }}
+                />
+                <span
+                  ref={(el) => {
+                    eqBarsRef.current[3] = el;
+                  }}
+                />
               </span>
               <span>{soundButtonLabel}</span>
             </button>
@@ -554,8 +682,9 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
           handleCloseMenu();
         }}
       >
+        <div className="menu-backdrop-glow" aria-hidden="true" />
         <div className="menu-inner">
-          <div className="header-inner">
+          <div className="header-inner menu-top-bar">
             <span id="fullscreen-menu-title" className="brand-link">
               <BrandLogo size={36} />
               <span className="brand-stack">
@@ -563,35 +692,136 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
                 <span className="brand-sub">КОД БЕЗОПАСНОСТИ</span>
               </span>
             </span>
-            <button type="button" className="btn" onClick={handleCloseMenu}>
-              Закрыть (Esc)
+            <button
+              type="button"
+              className="btn btn-menu-close"
+              onMouseEnter={() => experienceBus.emit('uiSound', 'hover')}
+              onClick={handleCloseMenu}
+            >
+              <span>Закрыть (Esc)</span>
             </button>
           </div>
 
-          <nav aria-label="Основная навигация">
-            <ul className="menu-nav">
-              {MENU_LINKS.map((item) => (
-                <li key={item.to}>
-                  <Link
-                    to={item.to}
-                    onMouseEnter={() => experienceBus.emit('uiSound', 'hover')}
-                    onClick={() => {
-                      experienceBus.emit('uiSound', 'click');
-                      setMenuOpen(false);
-                    }}
-                  >
-                    <span className="menu-index">{item.num}</span>
-                    <span>{item.label}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </nav>
+          <div className="menu-grid">
+            <nav aria-label="Основная навигация">
+              <ul className="menu-nav">
+                {MENU_LINKS.map((item, idx) => {
+                  const isCurrent = idx === currentMenuIdx;
+                  const isFocused = idx === activeMenuIdx;
+                  const itemStyle = {
+                    '--item-index': idx,
+                    '--menu-accent': item.accent,
+                  } as CSSProperties;
 
-          <p className="muted">
-            Знания, которые защищают жизнь и здоровье. Графика: {effective.qualityTier} · Все
-            материалы доступны с клавиатуры и без WebGL.
-          </p>
+                  return (
+                    <li key={item.to} style={itemStyle}>
+                      <Link
+                        to={item.to}
+                        className={isFocused ? 'menu-link is-highlighted' : 'menu-link'}
+                        aria-current={isCurrent ? 'page' : undefined}
+                        onMouseEnter={() => {
+                          setActiveMenuIdx(idx);
+                          experienceBus.emit('uiSound', 'hover');
+                        }}
+                        onFocus={() => setActiveMenuIdx(idx)}
+                        onClick={() => {
+                          experienceBus.emit('uiSound', 'click');
+                          setMenuOpen(false);
+                        }}
+                      >
+                        <span className="menu-index">{item.num}</span>
+                        <span className="menu-link-label">{item.label}</span>
+                        <span className="menu-link-arrow" aria-hidden="true">
+                          →
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </nav>
+
+            <aside className="menu-aside" aria-label="Обзор разделов и направлений">
+              {previewItem && (
+                <div className="menu-preview-card" style={previewCardStyle}>
+                  <div className="menu-preview-head">
+                    <span className="menu-preview-tag">
+                      <span className="menu-preview-dot" aria-hidden="true" />
+                      <span>{previewItem.tag}</span>
+                    </span>
+                    <span className="menu-preview-num" aria-hidden="true">
+                      {previewItem.num}
+                    </span>
+                  </div>
+                  <strong className="menu-preview-title">{previewItem.label}</strong>
+                  <p className="menu-preview-desc">{previewItem.description}</p>
+                </div>
+              )}
+
+              <div className="menu-directions-panel">
+                <span className="menu-panel-kicker">Пять направлений безопасности</span>
+                <ul className="menu-directions-list">
+                  {ALL_DIRECTIONS.map((dir) => {
+                    const isMastered = progressSummary.masteredDirections.has(dir.id);
+                    const rowStyle = { '--world-accent': dir.accentToken } as CSSProperties;
+
+                    return (
+                      <li key={dir.id} style={rowStyle}>
+                        {dir.isEnabled ? (
+                          <Link
+                            to={`/directions/${dir.slug}`}
+                            className="menu-direction-chip is-enabled"
+                            onMouseEnter={() => experienceBus.emit('uiSound', 'hover')}
+                            onClick={() => {
+                              experienceBus.emit('uiSound', 'click');
+                              setMenuOpen(false);
+                            }}
+                          >
+                            <span className="menu-direction-dot" aria-hidden="true" />
+                            <span className="menu-direction-name">{dir.title}</span>
+                            <span className="menu-direction-state">
+                              {isMastered ? 'Зачёт' : 'Открыто'}
+                            </span>
+                          </Link>
+                        ) : (
+                          <span className="menu-direction-chip">
+                            <span className="menu-direction-dot" aria-hidden="true" />
+                            <span className="menu-direction-name">{dir.title}</span>
+                            <span className="menu-direction-state">Скоро</span>
+                          </span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+
+              <div className="menu-stats-row">
+                <div className="menu-stat-cell">
+                  <span className="menu-stat-label">Уроков пройдено</span>
+                  <strong className="menu-stat-value">{progressSummary.completedLessons}</strong>
+                </div>
+                <div className="menu-stat-cell">
+                  <span className="menu-stat-label">Зачётов</span>
+                  <strong className="menu-stat-value">{progressSummary.passedTests}</strong>
+                </div>
+                <div className="menu-stat-cell">
+                  <span className="menu-stat-label">Графика</span>
+                  <strong className="menu-stat-value">
+                    {effective.focusMode ? 'FOCUS' : effective.qualityTier}
+                  </strong>
+                </div>
+              </div>
+            </aside>
+          </div>
+
+          <div className="menu-footer-bar">
+            <p className="muted" style={{ margin: 0 }}>
+              Знания, которые защищают жизнь и здоровье · Все материалы доступны с клавиатуры и
+              без WebGL.
+            </p>
+            <span className="telemetry-chip">v0.7 SOLARIS GENESIS</span>
+          </div>
         </div>
       </dialog>
 
@@ -616,7 +846,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
             <div className="footer-brand-copy">
               <span className="footer-brand-title">SAFETY UNIVERSE — КОД БЕЗОПАСНОСТИ</span>
               <span className="footer-brand-note">
-                Локальный ознакомительный режим · Персональные данные не собираются
+                Локальный ознакомительный режим · Без сбора персональных данных
               </span>
             </div>
           </div>
@@ -624,7 +854,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
           <div className="footer-telemetry" aria-label="Статус сборки платформы">
             <span className="telemetry-chip telemetry-chip-live">
               <span className="telemetry-beacon" aria-hidden="true" />
-              <span>v0.7 SOLARIS GENESIS · ТЕСТОВЫЙ КОНТУР</span>
+              <span>v0.7 SOLARIS GENESIS · ТЕСТ</span>
             </span>
             <span className="telemetry-chip">
               <span>ГРАФИКА: {effective.focusMode ? 'FOCUS' : effective.qualityTier}</span>
