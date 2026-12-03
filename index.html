@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#070b12" />
+    <meta name="theme-color" content="#060a11" />
     <meta
       name="description"
       content="SAFETY UNIVERSE — КОД БЕЗОПАСНОСТИ: интерактивная образовательная платформа по охране труда, пожарной и электробезопасности, первой помощи и ГО и ЧС."
@@ -24,8 +24,8 @@
       html,
       body {
         margin: 0;
-        background: #070b12;
-        color: #f2f5fa;
+        background: #060a11;
+        color: #f4f7fc;
         font-family: 'Golos Text', system-ui, -apple-system, 'Segoe UI', Arial, sans-serif;
       }
       .boot-splash {
@@ -33,44 +33,81 @@
         inset: 0;
         display: grid;
         place-items: center;
-        background: radial-gradient(circle at 50% 42%, #152033 0%, #05080f 72%);
+        background:
+          radial-gradient(circle at 50% 44%, rgba(240, 184, 92, 0.14) 0%, rgba(16, 26, 44, 0.65) 28%, #05080f 72%);
         text-align: center;
         padding: 24px;
       }
-      .boot-star {
-        width: 56px;
-        height: 56px;
-        margin: 0 auto 18px;
+      .boot-emblem {
+        position: relative;
+        width: 84px;
+        height: 84px;
+        margin: 0 auto 20px;
+        display: grid;
+        place-items: center;
+      }
+      .boot-orbit {
+        position: absolute;
+        inset: 4px;
         border-radius: 50%;
-        background: radial-gradient(circle, #fff7e2 0%, #f0b85c 46%, rgba(240, 184, 92, 0) 76%);
-        box-shadow: 0 0 42px rgba(240, 184, 92, 0.72);
-        animation: bootGlow 1.5s ease-in-out infinite;
+        border: 1px solid rgba(240, 184, 92, 0.36);
+        border-top-color: rgba(255, 240, 200, 0.92);
+        animation: bootSpin 3.6s linear infinite;
+      }
+      .boot-orbit-inner {
+        inset: 14px;
+        border-color: rgba(72, 184, 255, 0.28);
+        border-bottom-color: rgba(72, 184, 255, 0.85);
+        animation: bootSpinRev 2.4s linear infinite;
+      }
+      .boot-star {
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        background: radial-gradient(circle, #fffdf6 0%, #ffd87a 36%, #f09c38 66%, rgba(240, 156, 56, 0) 100%);
+        box-shadow: 0 0 38px rgba(240, 184, 92, 0.78);
+        animation: bootGlow 1.8s ease-in-out infinite;
       }
       .boot-title {
         margin: 0 0 6px;
         font-family: 'Manrope', system-ui, sans-serif;
         font-size: 0.96rem;
         letter-spacing: 0.22em;
-        font-weight: 700;
+        font-weight: 800;
+        color: #f4f7fc;
       }
       .boot-sub {
         margin: 0;
-        font-size: 0.86rem;
-        color: #93a4bc;
+        font-family: 'JetBrains Mono', ui-monospace, monospace;
+        font-size: 0.76rem;
+        letter-spacing: 0.08em;
+        color: #9eb0c7;
       }
       @keyframes bootGlow {
         0%,
         100% {
           transform: scale(0.92);
-          opacity: 0.82;
+          opacity: 0.86;
         }
         50% {
-          transform: scale(1.1);
+          transform: scale(1.08);
           opacity: 1;
         }
       }
+      @keyframes bootSpin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      @keyframes bootSpinRev {
+        to {
+          transform: rotate(-360deg);
+        }
+      }
       @media (prefers-reduced-motion: reduce) {
-        .boot-star {
+        .boot-star,
+        .boot-orbit,
+        .boot-orbit-inner {
           animation: none;
         }
       }
@@ -80,7 +117,11 @@
     <div id="root">
       <div class="boot-splash" role="status" aria-live="polite">
         <div>
-          <div class="boot-star" aria-hidden="true"></div>
+          <div class="boot-emblem" aria-hidden="true">
+            <div class="boot-orbit"></div>
+            <div class="boot-orbit boot-orbit-inner"></div>
+            <div class="boot-star"></div>
+          </div>
           <p class="boot-title">SAFETY UNIVERSE</p>
           <p class="boot-sub">Инициализация образовательной платформы…</p>
         </div>
