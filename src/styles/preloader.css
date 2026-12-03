@@ -2,10 +2,13 @@
   position: fixed;
   inset: 0;
   z-index: 70;
-  background: #060910;
+  background: #05080f;
   color: var(--text-primary);
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding: clamp(24px, 6vh, 56px) 24px;
   overflow: hidden;
   opacity: 1;
   transition: opacity 520ms var(--ease-expressive), transform 520ms var(--ease-expressive);
@@ -13,7 +16,7 @@
 
 .preloader-overlay.is-closing {
   opacity: 0;
-  transform: scale(1.04);
+  transform: scale(1.03);
   pointer-events: none;
 }
 
@@ -31,10 +34,25 @@
   display: grid;
   justify-items: center;
   text-align: center;
-  gap: var(--space-3);
-  padding: var(--space-6);
-  max-width: 680px;
+  gap: 10px;
+  padding: 20px 28px;
+  max-width: 640px;
+  border-radius: var(--radius-lg);
+  background: radial-gradient(ellipse at center, rgba(6, 10, 18, 0.76) 0%, rgba(6, 10, 18, 0) 78%);
   pointer-events: none;
+}
+
+.preloader-logo-emblem {
+  opacity: 0;
+  transform: scale(0.84) translateY(10px);
+  transition:
+    opacity 540ms var(--ease-expressive),
+    transform 540ms var(--ease-expressive);
+}
+
+.preloader-logo-emblem.is-visible {
+  opacity: 1;
+  transform: scale(1) translateY(0);
 }
 
 .preloader-act {
@@ -42,7 +60,7 @@
   font-size: 0.74rem;
   letter-spacing: 0.2em;
   text-transform: uppercase;
-  color: rgba(240, 184, 92, 0.9);
+  color: #f3c46b;
   min-height: 1.2em;
 }
 
@@ -50,45 +68,45 @@
   margin: 0;
   font-family: var(--font-display);
   font-weight: 800;
-  font-size: clamp(1.7rem, 5vw, 3.4rem);
-  letter-spacing: 0.16em;
-  line-height: 1.06;
+  font-size: clamp(1.6rem, 4.4vw, 3rem);
+  letter-spacing: 0.18em;
+  line-height: 1.08;
   background: linear-gradient(
     105deg,
     #ffffff 0%,
     #ffffff 36%,
-    #ffe3a3 50%,
+    #ffe4a3 50%,
     #ffffff 64%,
-    #d6e2f5 100%
+    #cde0fa 100%
   );
   background-size: 240% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
   opacity: 0;
-  transform: translateY(18px) scale(0.97);
+  transform: translateY(14px);
   transition:
-    opacity 620ms var(--ease-expressive),
-    transform 620ms var(--ease-expressive);
+    opacity 580ms var(--ease-expressive),
+    transform 580ms var(--ease-expressive);
 }
 
 .preloader-logo.is-visible {
   opacity: 1;
-  transform: translateY(0) scale(1);
+  transform: translateY(0);
   animation: preloaderSheen 1.8s var(--ease-expressive) 1 forwards;
 }
 
 .preloader-slogan {
   margin: 0;
   font-family: var(--font-sans);
-  font-size: clamp(0.95rem, 1.8vw, 1.15rem);
-  color: #cbd5e4;
-  letter-spacing: 0.04em;
+  font-size: clamp(0.92rem, 1.6vw, 1.08rem);
+  color: #cfd9e7;
+  letter-spacing: 0.03em;
   opacity: 0;
-  transform: translateY(12px);
+  transform: translateY(10px);
   transition:
-    opacity 540ms var(--ease-expressive) 140ms,
-    transform 540ms var(--ease-expressive) 140ms;
+    opacity 520ms var(--ease-expressive) 120ms,
+    transform 520ms var(--ease-expressive) 120ms;
 }
 
 .preloader-slogan.is-visible {
@@ -97,12 +115,12 @@
 }
 
 .preloader-progress-track {
-  width: min(260px, 68vw);
+  width: min(280px, 72vw);
   height: 2px;
   border-radius: 999px;
-  background: rgba(242, 245, 250, 0.14);
+  background: rgba(242, 245, 250, 0.16);
   overflow: hidden;
-  margin-top: var(--space-2);
+  margin-top: 6px;
 }
 
 .preloader-progress-bar {
