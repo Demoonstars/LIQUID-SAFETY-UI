@@ -33,6 +33,7 @@ export class AudioManager {
   private sfxCtx: AudioContext | null = null;
   private fadeTimerId: number | null = null;
   private operationId = 0;
+  private pendingPlayScene: SceneId | null = null;
 
   private enabled = false;
   private focusMode = false;
@@ -134,7 +135,6 @@ export class AudioManager {
 
   async setScene(sceneId: SceneId | null): Promise<void> {
     if (sceneId === null) {
-      // На уроках/тестах мягко приглушаем текущий трек, не откатывая его обратно на hub
       this.dimmedForReading = true;
       await this.syncMusicPlayback();
       return;
@@ -147,6 +147,7 @@ export class AudioManager {
 
   stopAll(): void {
     this.operationId += 1;
+    this.pendingPlayScene = null;
     this.clearFadeTimer();
 
     for (const player of this.players.values()) {
@@ -192,7 +193,7 @@ export class AudioManager {
       osc.start(now);
       osc.stop(now + duration + 0.01);
     } catch {
-      // Интерфейсный звук необязателен и не должен вызывать ошибок
+      return;
     }
   }
 
@@ -200,8 +201,10 @@ export class AudioManager {
     this.stopAll();
 
     if (this.gestureBound && typeof window !== 'undefined') {
-      window.removeEventListener('pointerdown', this.onUserGesture);
-      window.removeEventListener('keydown', this.onUserGesture);
+      window.removeEventListener('pointerdown', this.onUserGesture, true);
+      window.removeEventListener('click', this.onUserGesture, true);
+      window.removeEventListener('keydown', this.onUserGesture, true);
+      window.removeEventListener('touchstart', this.onUserGesture, true);
       this.gestureBound = false;
     }
 
@@ -260,31 +263,44 @@ export class AudioManager {
       return;
     }
 
-    this.operationId += 1;
-    const opId = this.operationId;
+    this.bindGestureUnlock();
+
     const targetScene = this.activeScene;
     const targetPlayer = this.ensurePlayer(targetScene);
 
-    // Немедленно ставим на паузу любые лишние треки, кроме целевого (и предыдущего во время короткого кроссфейда)
     if (targetPlayer && targetPlayer.paused) {
+      if (this.pendingPlayScene === targetScene) {
+        return;
+      }
+      this.operationId += 1;
+      const opId = this.operationId;
+      this.pendingPlayScene = targetScene;
+
       try {
         await targetPlayer.play();
       } catch {
-        // Автовоспроизведение заблокировано до клика пользователя — повторим в onUserGesture
+        if (this.pendingPlayScene === targetScene) {
+          this.pendingPlayScene = null;
+        }
         return;
       }
-    }
 
-    // Если пока шёл await play(), звук выключили или сменилась сцена — немедленно гасим устаревший запуск
-    if (opId !== this.operationId || !this.isMusicAllowed() || targetScene !== this.activeScene) {
-      if (targetPlayer && (!this.isMusicAllowed() || targetScene !== this.activeScene)) {
+      if (this.pendingPlayScene === targetScene) {
+        this.pendingPlayScene = null;
+      }
+
+      if (!this.isMusicAllowed() || targetScene !== this.activeScene) {
         targetPlayer.volume = 0;
         targetPlayer.pause();
+        return;
       }
+
+      this.runCrossfade(opId);
       return;
     }
 
-    this.runCrossfade(opId);
+    this.operationId += 1;
+    this.runCrossfade(this.operationId);
   }
 
   private runCrossfade(opId: number): void {
@@ -306,21 +322,20 @@ export class AudioManager {
         const goal = isTarget ? desiredTargetVol : 0;
         const delta = goal - player.volume;
 
-        if (Math.abs(delta) <= 0.04) {
+        if (Math.abs(delta) <= 0.03) {
           player.volume = goal;
           if (!isTarget && !player.paused) {
             player.pause();
           }
         } else {
-          // Уходящий трек затухает быстрее, чтобы не было ощущения «каши» из двух песен
-          const stepFactor = isTarget ? 0.22 : 0.38;
+          const stepFactor = isTarget ? 0.36 : 0.44;
           player.volume = Math.max(0, Math.min(1, player.volume + delta * stepFactor));
           stillFading = true;
         }
       }
 
       if (stillFading) {
-        this.fadeTimerId = setTimeout(tick, 45) as unknown as number;
+        this.fadeTimerId = setTimeout(tick, 35) as unknown as number;
       } else {
         this.fadeTimerId = null;
       }
@@ -338,8 +353,9 @@ export class AudioManager {
 
   private readonly onUserGesture = (): void => {
     if (!this.isMusicAllowed()) return;
-    if (this.sfxCtx && this.sfxCtx.state === 'suspended') {
-      void this.sfxCtx.resume().catch(() => {});
+    const ctx = this.ensureSfxContext();
+    if (ctx && ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
     }
     const activePlayer = this.players.get(this.activeScene);
     if (!activePlayer || activePlayer.paused) {
@@ -350,8 +366,10 @@ export class AudioManager {
   private bindGestureUnlock(): void {
     if (this.gestureBound || typeof window === 'undefined') return;
     this.gestureBound = true;
-    window.addEventListener('pointerdown', this.onUserGesture, { passive: true });
-    window.addEventListener('keydown', this.onUserGesture, { passive: true });
+    window.addEventListener('pointerdown', this.onUserGesture, { passive: true, capture: true });
+    window.addEventListener('click', this.onUserGesture, { passive: true, capture: true });
+    window.addEventListener('keydown', this.onUserGesture, { passive: true, capture: true });
+    window.addEventListener('touchstart', this.onUserGesture, { passive: true, capture: true });
   }
 }
 
