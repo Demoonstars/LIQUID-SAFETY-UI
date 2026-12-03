@@ -167,7 +167,9 @@ test.describe('SAFETY UNIVERSE — Вертикальный срез «Охра�
     expect(layoutMetrics.overflow).toBe(false);
     expect(layoutMetrics.cardsCount).toBe(5);
     expect(layoutMetrics.misalignedBadges).toBe(0);
-    await expect(page.getByText(/v0\.7 SOLARIS GENESIS/i)).toBeVisible();
+    await expect(
+      page.locator('footer.app-footer').getByText(/v0\.7 SOLARIS GENESIS/i),
+    ).toBeVisible();
   });
 
   test('Прогресс обучения сохраняется в IndexedDB и отображает кнопку «Продолжить обучение» на главной', async ({
