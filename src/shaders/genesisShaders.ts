@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
-let cachedNoiseBytes: Uint8Array | null = null;
-let cachedSkyBytes: Uint8Array | null = null;
+let cachedNoiseBytes: Uint8Array<ArrayBuffer> | null = null;
+let cachedSkyBytes: Uint8Array<ArrayBuffer> | null = null;
 
 function hash2D(ix: number, iy: number, seed: number): number {
   let n = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041);
@@ -72,7 +72,7 @@ export function createProceduralNoiseTexture(): THREE.DataTexture {
   const size = 128;
 
   if (!cachedNoiseBytes) {
-    const data = new Uint8Array(size * size * 4);
+    const data = new Uint8Array(new ArrayBuffer(size * size * 4));
     for (let y = 0; y < size; y += 1) {
       const v = y / size;
       for (let x = 0; x < size; x += 1) {
@@ -120,7 +120,7 @@ export function createNebulaSkyTexture(): THREE.DataTexture {
   const height = 128;
 
   if (!cachedSkyBytes) {
-    const data = new Uint8Array(width * height * 4);
+    const data = new Uint8Array(new ArrayBuffer(width * height * 4));
     for (let y = 0; y < height; y += 1) {
       const v = (y + 0.5) / height;
       const phi = v * Math.PI;
@@ -147,9 +147,24 @@ export function createNebulaSkyTexture(): THREE.DataTexture {
         const warmCore = Math.max(0, Math.min(1, (n1 * n2 * 1.48 - 0.36) / 0.48));
         const dustMask = 1 - rift * coreBand * 0.58;
 
-        let r = (0.006 + milkyBand * 0.017 + blueCloud * milkyBand * 0.028 + warmCore * coreBand * 0.13) * dustMask;
-        let g = (0.01 + milkyBand * 0.03 + blueCloud * milkyBand * (0.068 + n2 * 0.024) + warmCore * coreBand * 0.062) * dustMask;
-        let b = (0.022 + milkyBand * 0.064 + blueCloud * milkyBand * (0.165 - n2 * 0.02) + warmCore * coreBand * 0.028) * dustMask;
+        const r =
+          (0.006 +
+            milkyBand * 0.017 +
+            blueCloud * milkyBand * 0.028 +
+            warmCore * coreBand * 0.13) *
+          dustMask;
+        const g =
+          (0.01 +
+            milkyBand * 0.03 +
+            blueCloud * milkyBand * (0.068 + n2 * 0.024) +
+            warmCore * coreBand * 0.062) *
+          dustMask;
+        const b =
+          (0.022 +
+            milkyBand * 0.064 +
+            blueCloud * milkyBand * (0.165 - n2 * 0.02) +
+            warmCore * coreBand * 0.028) *
+          dustMask;
 
         const idx = (y * width + x) * 4;
         data[idx] = Math.round(Math.max(0, Math.min(1, r)) * 255);
