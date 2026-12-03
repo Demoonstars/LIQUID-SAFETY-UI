@@ -33,7 +33,7 @@ export class PostProcessingPipeline {
     this.renderer = renderer;
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
-    this.dpr = Math.max(1, dpr);
+    this.dpr = Math.max(1, Math.min(dpr, 1.5));
 
     this.applyQuality(profile);
   }
@@ -55,12 +55,9 @@ export class PostProcessingPipeline {
     const dummyCamera = new THREE.PerspectiveCamera();
     this.renderPass = new RenderPass(dummyScene, dummyCamera);
 
-    this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(this.width, this.height),
-      0.34,
-      0.62,
-      0.96,
-    );
+    const bloomW = Math.max(1, Math.floor(this.width * 0.5));
+    const bloomH = Math.max(1, Math.floor(this.height * 0.5));
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(bloomW, bloomH), 0.32, 0.62, 0.96);
 
     this.gradePass = new ShaderPass(CINEMATIC_GRADE_SHADER);
     this.outputPass = new OutputPass();
@@ -103,18 +100,18 @@ export class PostProcessingPipeline {
     this.bloomPass.enabled = true;
 
     if (profile.tier === 'CINEMATIC') {
-      this.bloomPass.strength = 0.42;
-      this.bloomPass.radius = 0.68;
+      this.bloomPass.strength = 0.38;
+      this.bloomPass.radius = 0.66;
       this.bloomPass.threshold = 0.94;
       this.gradePass.enabled = true;
     } else if (profile.tier === 'HIGH') {
-      this.bloomPass.strength = 0.34;
-      this.bloomPass.radius = 0.6;
+      this.bloomPass.strength = 0.32;
+      this.bloomPass.radius = 0.58;
       this.bloomPass.threshold = 0.97;
       this.gradePass.enabled = true;
     } else {
-      this.bloomPass.strength = 0.24;
-      this.bloomPass.radius = 0.46;
+      this.bloomPass.strength = 0.22;
+      this.bloomPass.radius = 0.44;
       this.bloomPass.threshold = 1.02;
       this.gradePass.enabled = false;
     }
@@ -123,12 +120,14 @@ export class PostProcessingPipeline {
   resize(width: number, height: number, dpr: number): void {
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
-    this.dpr = Math.max(1, dpr);
+    this.dpr = Math.max(1, Math.min(dpr, 1.5));
 
     if (this.composer && this.bloomPass) {
       this.composer.setPixelRatio(this.dpr);
       this.composer.setSize(this.width, this.height);
-      this.bloomPass.setSize(this.width, this.height);
+      const bloomW = Math.max(1, Math.floor(this.width * 0.5));
+      const bloomH = Math.max(1, Math.floor(this.height * 0.5));
+      this.bloomPass.setSize(bloomW, bloomH);
     }
   }
 
