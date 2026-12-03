@@ -138,11 +138,11 @@ export function HomePage() {
           >
             <span className="hero-meta-item">
               <span className="hero-meta-dot" aria-hidden="true" />
-              5 программ подготовки
+              5 направлений подготовки
             </span>
             <span className="hero-meta-item">
               <span className="hero-meta-dot" aria-hidden="true" />
-              Тренажёры и проверка знаний
+              Курсы, тренажёры и тесты
             </span>
             <span className="hero-meta-item">
               <span className="hero-meta-dot" aria-hidden="true" />
@@ -151,10 +151,38 @@ export function HomePage() {
           </div>
         </div>
 
-        <button type="button" className="scroll-cue no-print" onClick={scrollToDirections}>
-          <span>К направлениям подготовки</span>
-          <span className="scroll-cue-arrow" aria-hidden="true">
-            ↓
+        <button
+          type="button"
+          className="scroll-cue no-print"
+          onMouseEnter={() => experienceBus.emit('uiSound', 'hover')}
+          onClick={scrollToDirections}
+        >
+          <span className="scroll-cue-label">К направлениям подготовки</span>
+          <span className="scroll-cue-orb" aria-hidden="true">
+            <svg
+              className="scroll-cue-svg"
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+            >
+              <path
+                className="scroll-chev scroll-chev-top"
+                d="M3.75 4.75L8 8.75L12.25 4.75"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                className="scroll-chev scroll-chev-bottom"
+                d="M3.75 8.75L8 12.75L12.25 8.75"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
           </span>
         </button>
       </section>
@@ -166,7 +194,7 @@ export function HomePage() {
       >
         <div className="section-bar">
           <div className="section-bar-heading">
-            <span className="section-kicker">Каталог программ</span>
+            <span className="section-kicker">Каталог направлений</span>
             <h2 id="directions-heading" className="section-bar-title">
               Направления подготовки
             </h2>
@@ -176,7 +204,7 @@ export function HomePage() {
             <span>
               {effective.focusMode
                 ? 'FOCUS MODE активен'
-                : `Пять программ · Режим графики: ${effective.qualityTier}`}
+                : `Пять направлений · Режим графики: ${effective.qualityTier}`}
             </span>
           </span>
         </div>
@@ -233,7 +261,7 @@ export function HomePage() {
                     </button>
                   ) : (
                     <button type="button" className="btn" disabled>
-                      Подготовка программы
+                      Подготовка модулей
                     </button>
                   )}
 
