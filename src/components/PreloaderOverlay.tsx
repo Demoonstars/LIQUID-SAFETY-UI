@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
+import { audioManager } from '@/audio/audioManager';
 import { BrandLogo } from '@/components/BrandLogo';
 import { useAppState } from '@/core/state/AppStateContext';
 import { experienceBus } from '@/core/state/experienceBus';
@@ -22,11 +23,12 @@ const ACT_LABELS = [
   'II · ЗАРОЖДЕНИЕ СОЛНЦА ЗНАНИЙ',
   'III · ПЯТЬ НАПРАВЛЕНИЙ БЕЗОПАСНОСТИ',
   'IV · КОД БЕЗОПАСНОСТИ',
-  'V · СИНХРОНИЗАЦИЯ ПРОСТРАНСТВА',
+  'V · ПРОСТРАНСТВО ГОТОВО',
 ] as const;
 
-const MIN_CINEMATIC_MS = 2900;
-const MAX_WAIT_FOR_3D_MS = 4500;
+const MIN_CINEMATIC_MS = 2600;
+const MAX_WAIT_FOR_3D_MS = 4000;
+const AUTO_ENTER_MS = 2200;
 const CLOSE_ANIMATION_MS = 480;
 
 let reloadIntroConsumed = false;
@@ -45,13 +47,19 @@ export function PreloaderOverlay() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const sceneReadyRef = useRef<boolean>(!effective.webglEnabled);
   const introSeenRef = useRef<boolean>(snapshot.preferences.introSeen);
+  const soundEnabledRef = useRef<boolean>(snapshot.preferences.soundEnabled);
+  const focusModeRef = useRef<boolean>(snapshot.preferences.focusMode);
   const updatePreferencesRef = useRef(updatePreferences);
+  const finishedRef = useRef(false);
 
   introSeenRef.current = snapshot.preferences.introSeen;
+  soundEnabledRef.current = snapshot.preferences.soundEnabled;
+  focusModeRef.current = snapshot.preferences.focusMode;
   updatePreferencesRef.current = updatePreferences;
 
   const [dismissed, setDismissed] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [readyToEnter, setReadyToEnter] = useState(false);
   const [progress, setProgress] = useState(0);
   const [actIndex, setActIndex] = useState(0);
 
@@ -61,6 +69,31 @@ export function PreloaderOverlay() {
     location.pathname === '/' &&
     effective.decorativeMotionAllowed &&
     (!snapshot.preferences.introSeen || isReloadVisit);
+
+  const finishPreloader = useCallback((mode: 'auto' | 'sound' | 'mute') => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    reloadIntroConsumed = true;
+
+    if (mode === 'sound' && !focusModeRef.current) {
+      audioManager.setEnabled(true);
+      audioManager.unlockFromUserGesture();
+      audioManager.playUiTone('click');
+      if (!introSeenRef.current || !soundEnabledRef.current) {
+        void updatePreferencesRef.current({ introSeen: true, soundEnabled: true });
+      }
+    } else if (mode === 'mute') {
+      audioManager.setEnabled(false);
+      if (!introSeenRef.current || soundEnabledRef.current) {
+        void updatePreferencesRef.current({ introSeen: true, soundEnabled: false });
+      }
+    } else if (!introSeenRef.current) {
+      void updatePreferencesRef.current({ introSeen: true });
+    }
+
+    setProgress(100);
+    setClosing(true);
+  }, []);
 
   useEffect(() => {
     if (!effective.webglEnabled) {
@@ -79,6 +112,30 @@ export function PreloaderOverlay() {
     }, CLOSE_ANIMATION_MS);
     return () => window.clearTimeout(closeTimerId);
   }, [closing]);
+
+  useEffect(() => {
+    if (!readyToEnter || closing || dismissed) return undefined;
+
+    const autoTimerId = window.setTimeout(() => {
+      finishPreloader('auto');
+    }, AUTO_ENTER_MS);
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        finishPreloader('sound');
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        finishPreloader('auto');
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.clearTimeout(autoTimerId);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [readyToEnter, closing, dismissed, finishPreloader]);
 
   useEffect(() => {
     if (!shouldRunIntro || dismissed || closing) return undefined;
@@ -105,7 +162,7 @@ export function PreloaderOverlay() {
     window.addEventListener('resize', resize);
 
     const cxInit = width * 0.5;
-    const cyInit = height * 0.36;
+    const cyInit = height * 0.34;
     const maxRadius = Math.hypot(width, height) * 0.56;
 
     const streaks: StarStreak[] = [];
@@ -127,18 +184,9 @@ export function PreloaderOverlay() {
 
     const startTime = performance.now();
     let rafId = 0;
-    let finished = false;
-
-    const triggerFinish = () => {
-      if (finished) return;
-      finished = true;
-      reloadIntroConsumed = true;
-      if (!introSeenRef.current) {
-        void updatePreferencesRef.current({ introSeen: true });
-      }
-      setProgress(100);
-      setClosing(true);
-    };
+    let enteredReady = false;
+    let lastProgressInt = -1;
+    let lastActIdx = -1;
 
     const drawFrame = (now: number) => {
       const elapsed = now - startTime;
@@ -146,25 +194,35 @@ export function PreloaderOverlay() {
       const isEngineReady = sceneReadyRef.current || elapsed >= MAX_WAIT_FOR_3D_MS;
 
       const displayP = isEngineReady ? timeP : Math.min(0.92, timeP * 0.92);
-      setProgress(Math.round(displayP * 100));
-      setActIndex(Math.min(ACT_LABELS.length - 1, Math.floor(displayP * ACT_LABELS.length)));
+      const progressInt = Math.round(displayP * 100);
+      const nextActIdx = Math.min(ACT_LABELS.length - 1, Math.floor(displayP * ACT_LABELS.length));
+
+      if (progressInt !== lastProgressInt) {
+        lastProgressInt = progressInt;
+        setProgress(progressInt);
+      }
+      if (nextActIdx !== lastActIdx) {
+        lastActIdx = nextActIdx;
+        setActIndex(nextActIdx);
+      }
 
       if (ctx) {
         ctx.fillStyle = 'rgba(5, 8, 15, 0.24)';
         ctx.fillRect(0, 0, width, height);
 
         const cx = width * 0.5;
-        const cy = height * 0.36;
+        const cy = height * 0.34;
 
         const collapse = Math.min(1, timeP / 0.58);
         const easeCollapse = 1 - Math.pow(1 - collapse, 3);
         const ignition = Math.max(0, (timeP - 0.46) / 0.54);
+        const idlePulse = enteredReady ? Math.sin(elapsed * 0.004) * 4 : 0;
 
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
 
         for (const item of streaks) {
-          item.angle += 0.02 * item.speed * (1 + easeCollapse * 2.4);
+          item.angle += 0.018 * item.speed * (1 + easeCollapse * (enteredReady ? 1.2 : 2.3));
           const currentR = item.radius * (1 - easeCollapse * 0.9) + ignition * item.radius * 0.28;
           const x = cx + Math.cos(item.angle) * currentR;
           const y = cy + Math.sin(item.angle) * currentR * 0.62;
@@ -200,7 +258,7 @@ export function PreloaderOverlay() {
           }
         }
 
-        const coreR = 12 + easeCollapse * 28 + ignition * 36;
+        const coreR = 12 + easeCollapse * 28 + ignition * 36 + idlePulse;
         const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, coreR * 2.7);
         grad.addColorStop(0, 'rgba(255, 252, 240, 0.96)');
         grad.addColorStop(0.24, 'rgba(246, 188, 92, 0.72)');
@@ -213,7 +271,7 @@ export function PreloaderOverlay() {
         ctx.arc(cx, cy, coreR * 2.7, 0, Math.PI * 2);
         ctx.fill();
 
-        if (ignition > 0.05) {
+        if (ignition > 0.05 && !enteredReady) {
           const waveR = ignition * Math.max(width, height) * 0.48;
           ctx.strokeStyle = 'rgba(255, 224, 166, 0.42)';
           ctx.lineWidth = Math.max(0.5, 2.2 * (1 - ignition));
@@ -226,9 +284,9 @@ export function PreloaderOverlay() {
         ctx.restore();
       }
 
-      if (timeP >= 1 && isEngineReady) {
-        triggerFinish();
-        return;
+      if (!enteredReady && timeP >= 1 && isEngineReady) {
+        enteredReady = true;
+        setReadyToEnter(true);
       }
 
       rafId = requestAnimationFrame(drawFrame);
@@ -272,9 +330,37 @@ export function PreloaderOverlay() {
         <p className={showBranding ? 'preloader-slogan is-visible' : 'preloader-slogan'}>
           Знания, которые защищают жизнь и здоровье
         </p>
-        <div className="preloader-progress-track" aria-hidden="true">
-          <div className="preloader-progress-bar" style={{ width: `${progress}%` }} />
-        </div>
+
+        {!readyToEnter ? (
+          <div className="preloader-progress-track" aria-hidden="true">
+            <div className="preloader-progress-bar" style={{ width: `${progress}%` }} />
+          </div>
+        ) : (
+          <div className="preloader-actions">
+            <button
+              type="button"
+              className="preloader-enter-btn"
+              onClick={() => finishPreloader('sound')}
+            >
+              <span className="preloader-enter-ring" aria-hidden="true">
+                <svg viewBox="0 0 36 36" width="28" height="28">
+                  <circle className="preloader-ring-track" cx="18" cy="18" r="15" />
+                  <circle className="preloader-ring-fill" cx="18" cy="18" r="15" />
+                </svg>
+                <span className="preloader-enter-icon">▶</span>
+              </span>
+              <span className="preloader-enter-label">Войти со звуком</span>
+            </button>
+
+            <button
+              type="button"
+              className="preloader-mute-btn"
+              onClick={() => finishPreloader('mute')}
+            >
+              Войти без звука
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
