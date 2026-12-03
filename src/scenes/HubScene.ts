@@ -17,9 +17,9 @@ import {
   createInfallParticleMaterial,
   createMorphPulseMaterial,
   createPhotonRingMaterial,
-  createPlanetAtmosphereMaterial,
-  createPlanetRingMaterial,
-  createPlanetSurfaceMaterial,
+  createProtostarCocoonMaterial,
+  createProtostarCoreMaterial,
+  createProtostarJetMaterial,
   createShootingStarMaterial,
   createSolarFlareMaterial,
   createSolarWindMaterial,
@@ -33,9 +33,9 @@ import {
   type InfallParticleUniforms,
   type MorphPulseUniforms,
   type PhotonRingUniforms,
-  type PlanetAtmosphereUniforms,
-  type PlanetRingUniforms,
-  type PlanetUniforms,
+  type ProtostarCocoonUniforms,
+  type ProtostarCoreUniforms,
+  type ProtostarJetUniforms,
   type SolarFlareUniforms,
   type SolarWindUniforms,
   type StarCoronaUniforms,
@@ -49,6 +49,7 @@ const DIRECTION_COLORS: Readonly<Record<DirectionId | 'neutral', number>> = {
   'electrical-safety': 0x48b8ff,
   'first-aid': 0x32d4be,
   'civil-defense': 0x7c8eff,
+  'industrial-safety': 0xe05a9e,
 };
 
 interface SingularityMeta {
@@ -62,49 +63,56 @@ interface SingularityMeta {
 const SINGULARITIES: readonly SingularityMeta[] = [
   {
     directionId: 'occupational-safety',
-    pos: [-4.25, 1.45, -2.9],
-    tiltX: 1.18,
+    pos: [-4.4, 1.55, -2.9],
+    tiltX: 1.2,
     tiltZ: 0.28,
     color: DIRECTION_COLORS['occupational-safety'],
   },
   {
     directionId: 'fire-safety',
-    pos: [-2.35, -1.55, -3.9],
-    tiltX: 1.24,
+    pos: [-3.2, -1.65, -3.7],
+    tiltX: 1.26,
     tiltZ: -0.24,
     color: DIRECTION_COLORS['fire-safety'],
   },
   {
     directionId: 'electrical-safety',
-    pos: [0.55, 2.45, -4.4],
-    tiltX: 1.14,
+    pos: [0.25, 2.55, -4.4],
+    tiltX: 1.15,
     tiltZ: 0.14,
     color: DIRECTION_COLORS['electrical-safety'],
   },
   {
     directionId: 'first-aid',
-    pos: [3.55, -1.35, -3.4],
+    pos: [3.45, -1.55, -3.4],
     tiltX: 1.22,
     tiltZ: 0.3,
     color: DIRECTION_COLORS['first-aid'],
   },
   {
     directionId: 'civil-defense',
-    pos: [4.65, 1.35, -2.7],
-    tiltX: 1.15,
+    pos: [4.65, 1.45, -2.8],
+    tiltX: 1.16,
     tiltZ: -0.26,
     color: DIRECTION_COLORS['civil-defense'],
   },
+  {
+    directionId: 'industrial-safety',
+    pos: [0.3, -2.48, -4.3],
+    tiltX: 1.19,
+    tiltZ: -0.18,
+    color: DIRECTION_COLORS['industrial-safety'],
+  },
 ];
 
-const STAR_PALETTE: readonly number[] = [
-  0xb9d8ff,
+const STAR_SPECTRAL_PALETTE: readonly number[] = [
+  0x9ec5ff,
+  0xc8e0ff,
   0xffffff,
-  0xfff0d4,
-  0x9fc4ff,
-  0xffd699,
-  0xc8f4ff,
-  0xffe2be,
+  0xfff5e4,
+  0xffe4b8,
+  0xffcb8c,
+  0xb6e8ff,
 ];
 
 interface InfallParticle {
@@ -130,6 +138,7 @@ interface AsteroidItem {
   inclination: number;
   yPhase: number;
   baseScale: number;
+  normMass: number;
   mass: number;
   scaleX: number;
   scaleY: number;
@@ -194,28 +203,31 @@ interface SingularityInstance {
   readonly baseColor: THREE.Color;
   readonly root: THREE.Group;
   readonly blackHoleGroup: THREE.Group;
-  readonly planetGroup: THREE.Group;
+  readonly protostarGroup: THREE.Group;
+  readonly protostarCoreMesh: THREE.Mesh;
+  readonly protostarCocoonMesh: THREE.Mesh;
   readonly einsteinRing: THREE.Mesh;
   readonly morphPulseMesh: THREE.Mesh;
   readonly diskMat: THREE.ShaderMaterial;
   readonly einsteinMat: THREE.ShaderMaterial;
   readonly photonMat: THREE.ShaderMaterial;
-  readonly planetMat: THREE.ShaderMaterial;
-  readonly planetAtmoMat: THREE.ShaderMaterial;
-  readonly planetRingMat: THREE.ShaderMaterial;
+  readonly protostarCoreMat: THREE.ShaderMaterial;
+  readonly protostarCocoonMat: THREE.ShaderMaterial;
+  readonly protostarJetMat: THREE.ShaderMaterial;
   readonly morphPulseMat: THREE.ShaderMaterial;
   morph: number;
 }
 
 function createSculptedRockGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.IcosahedronGeometry(0.064, 2);
+  const geo = new THREE.IcosahedronGeometry(0.068, 2);
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
 
   const craters = [
-    { x: 0.65, y: 0.55, z: 0.52, r: 0.52, d: 0.22 },
-    { x: -0.7, y: -0.25, z: 0.66, r: 0.44, d: 0.18 },
-    { x: 0.18, y: -0.82, z: -0.54, r: 0.48, d: 0.2 },
-    { x: -0.45, y: 0.62, z: -0.64, r: 0.4, d: 0.16 },
+    { x: 0.65, y: 0.55, z: 0.52, r: 0.54, d: 0.25 },
+    { x: -0.7, y: -0.25, z: 0.66, r: 0.46, d: 0.2 },
+    { x: 0.18, y: -0.82, z: -0.54, r: 0.5, d: 0.22 },
+    { x: -0.45, y: 0.62, z: -0.64, r: 0.42, d: 0.18 },
+    { x: 0.78, y: -0.42, z: -0.28, r: 0.36, d: 0.16 },
   ];
 
   for (let i = 0; i < pos.count; i += 1) {
@@ -228,24 +240,42 @@ function createSculptedRockGeometry(): THREE.BufferGeometry {
     const nz = z / len;
 
     let warp =
-      0.88 +
-      0.16 * Math.sin(nx * 3.8 + ny * 2.4) +
-      0.13 * Math.cos(ny * 4.5 - nz * 3.2) +
-      0.1 * Math.sin(nz * 5.2 + nx * 2.9) +
-      0.06 * Math.cos((nx + ny + nz) * 7.5);
+      0.86 +
+      0.18 * Math.sin(nx * 4.2 + ny * 2.6) +
+      0.14 * Math.cos(ny * 4.9 - nz * 3.4) +
+      0.11 * Math.sin(nz * 5.6 + nx * 3.1) +
+      0.07 * Math.cos((nx - ny + nz) * 8.2);
 
     for (const c of craters) {
       const dist = Math.hypot(nx - c.x, ny - c.y, nz - c.z);
       if (dist < c.r) {
         const t = dist / c.r;
         const bowl = (1 - t * t) * c.d;
-        const rim = Math.exp(-Math.pow((t - 0.86) * 7.5, 2)) * c.d * 0.34;
+        const rim = Math.exp(-Math.pow((t - 0.86) * 8.0, 2)) * c.d * 0.4;
         warp += rim - bowl;
       }
     }
 
-    pos.setXYZ(i, x * warp, y * warp * 0.84, z * warp * 1.06);
+    pos.setXYZ(i, x * warp, y * warp * 0.82, z * warp * 1.08);
   }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createBipolarJetGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.CylinderGeometry(0.24, 0.24, 3.3, 18, 10, true);
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  const halfH = 1.65;
+
+  for (let i = 0; i < pos.count; i += 1) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const t = Math.abs(y) / halfH;
+    const flare = 0.2 + Math.pow(t, 1.35) * 0.92;
+    pos.setXYZ(i, x * flare, y, z * flare);
+  }
+
   geo.computeVertexNormals();
   return geo;
 }
@@ -260,6 +290,7 @@ export class HubScene implements SceneContract {
   private readonly registry: ResourceRegistry;
   private readonly rootGroup = new THREE.Group();
   private readonly starGroup = new THREE.Group();
+  private readonly singularitiesGroup = new THREE.Group();
 
   private nebulaMat: THREE.ShaderMaterial | null = null;
   private starMat: THREE.ShaderMaterial | null = null;
@@ -293,7 +324,7 @@ export class HubScene implements SceneContract {
 
   private readonly targetAccentColor = new THREE.Color(DIRECTION_COLORS.neutral);
   private readonly currentAccentColor = new THREE.Color(DIRECTION_COLORS.neutral);
-  private readonly neutralRockColor = new THREE.Color(0x524b44);
+  private readonly neutralRockColor = new THREE.Color(0x4b443e);
   private readonly tmpColor = new THREE.Color();
   private readonly tmpPos = new THREE.Vector3();
   private readonly tmpScale = new THREE.Vector3();
@@ -332,6 +363,7 @@ export class HubScene implements SceneContract {
   private elapsedSec = 0;
   private motionMultiplier = 1;
   private currentDpr = 1;
+  private layoutScaleX = 1;
 
   constructor(registry: ResourceRegistry) {
     this.registry = registry;
@@ -357,8 +389,8 @@ export class HubScene implements SceneContract {
     this.targetAccentColor.setHex(hex);
 
     const target = directionId ? this.singularities.get(directionId) : null;
-    const targetX = target ? target.meta.pos[0] * 0.28 : 0;
-    const targetY = target ? target.meta.pos[1] * 0.25 : 0;
+    const targetX = target ? target.root.position.x * 0.28 : 0;
+    const targetY = target ? target.root.position.y * 0.25 : 0;
 
     gsap.killTweensOf(this.cameraState, 'focusOffsetX,focusOffsetY');
     if (this.motionMultiplier > 0) {
@@ -382,9 +414,9 @@ export class HubScene implements SceneContract {
     gsap.killTweensOf(this.cameraState, 'diveX,diveY,diveZ,fovOffset');
     if (this.motionMultiplier > 0) {
       gsap.to(this.cameraState, {
-        diveX: inst.meta.pos[0] * 0.84,
-        diveY: inst.meta.pos[1] * 0.84,
-        diveZ: inst.meta.pos[2] - 5.2,
+        diveX: inst.root.position.x * 0.84,
+        diveY: inst.root.position.y * 0.84,
+        diveZ: inst.root.position.z - 5.2,
         fovOffset: 14,
         duration: 0.56,
         ease: 'power3.in',
@@ -432,6 +464,7 @@ export class HubScene implements SceneContract {
 
     this.rootGroup.clear();
     this.starGroup.clear();
+    this.singularitiesGroup.clear();
 
     const owner = `scene:${this.id}`;
 
@@ -440,7 +473,7 @@ export class HubScene implements SceneContract {
       owner,
       'geometry',
       6144,
-      () => new THREE.SphereGeometry(74, 28, 20),
+      () => new THREE.SphereGeometry(74, 24, 18),
       (g) => g.dispose(),
     );
     this.nebulaMat = this.registry.acquire(
@@ -453,14 +486,14 @@ export class HubScene implements SceneContract {
     );
     this.rootGroup.add(new THREE.Mesh(skyGeo, this.nebulaMat));
 
-    this.starLight = new THREE.PointLight(DIRECTION_COLORS.neutral, 4.6, 42, 1.25);
+    this.starLight = new THREE.PointLight(DIRECTION_COLORS.neutral, 4.6, 44, 1.25);
     this.rootGroup.add(this.starLight);
 
     const starGeo = this.registry.acquire(
       'genesis:starGeo',
       owner,
       'geometry',
-      49152,
+      36864,
       () => new THREE.IcosahedronGeometry(1.22, 4),
       (g) => g.dispose(),
     );
@@ -498,6 +531,7 @@ export class HubScene implements SceneContract {
     this.rootGroup.add(this.starGroup);
 
     this.buildSingularities(owner);
+    this.rootGroup.add(this.singularitiesGroup);
     this.rebuildParticles(profile);
 
     this.threeScene.add(this.rootGroup);
@@ -544,7 +578,7 @@ export class HubScene implements SceneContract {
         owner,
         'geometry',
         3072,
-        () => new THREE.TubeGeometry(curve, 22, 0.024 + (i % 2) * 0.008, 7, false),
+        () => new THREE.TubeGeometry(curve, 20, 0.024 + (i % 2) * 0.008, 7, false),
         (g) => g.dispose(),
       );
       const flareMat = this.registry.acquire(
@@ -568,7 +602,7 @@ export class HubScene implements SceneContract {
       owner,
       'geometry',
       6144,
-      () => new THREE.SphereGeometry(0.46, 30, 30),
+      () => new THREE.SphereGeometry(0.45, 28, 28),
       (g) => g.dispose(),
     );
     const horizonMat = this.registry.acquire(
@@ -576,7 +610,12 @@ export class HubScene implements SceneContract {
       owner,
       'material',
       256,
-      () => new THREE.MeshBasicMaterial({ color: 0x000000 }),
+      () =>
+        new THREE.MeshBasicMaterial({
+          color: 0x000000,
+          depthWrite: true,
+          depthTest: true,
+        }),
       (m) => m.dispose(),
     );
     const photonGeo = this.registry.acquire(
@@ -584,7 +623,7 @@ export class HubScene implements SceneContract {
       owner,
       'geometry',
       6144,
-      () => new THREE.SphereGeometry(0.515, 30, 30),
+      () => new THREE.SphereGeometry(0.485, 28, 28),
       (g) => g.dispose(),
     );
     const diskGeo = this.registry.acquire(
@@ -592,7 +631,7 @@ export class HubScene implements SceneContract {
       owner,
       'geometry',
       2048,
-      () => new THREE.PlaneGeometry(3.45, 3.45),
+      () => new THREE.PlaneGeometry(3.65, 3.65),
       (g) => g.dispose(),
     );
     const einsteinGeo = this.registry.acquire(
@@ -600,7 +639,7 @@ export class HubScene implements SceneContract {
       owner,
       'geometry',
       2048,
-      () => new THREE.PlaneGeometry(1.66, 1.66),
+      () => new THREE.PlaneGeometry(2.22, 2.22),
       (g) => g.dispose(),
     );
     const morphPulseGeo = this.registry.acquire(
@@ -608,41 +647,43 @@ export class HubScene implements SceneContract {
       owner,
       'geometry',
       2048,
-      () => new THREE.PlaneGeometry(3.5, 3.5),
+      () => new THREE.PlaneGeometry(3.6, 3.6),
       (g) => g.dispose(),
     );
-    const planetGeo = this.registry.acquire(
-      'genesis:planetGeo',
-      owner,
-      'geometry',
-      12288,
-      () => new THREE.SphereGeometry(0.68, 32, 32),
-      (g) => g.dispose(),
-    );
-    const planetAtmoGeo = this.registry.acquire(
-      'genesis:planetAtmoGeo',
+    const protostarCoreGeo = this.registry.acquire(
+      'genesis:protostarCoreGeo',
       owner,
       'geometry',
       10240,
-      () => new THREE.SphereGeometry(0.81, 28, 28),
+      () => new THREE.SphereGeometry(0.46, 28, 28),
       (g) => g.dispose(),
     );
-    const planetRingGeo = this.registry.acquire(
-      'genesis:planetRingGeo',
+    const protostarCocoonGeo = this.registry.acquire(
+      'genesis:protostarCocoonGeo',
       owner,
       'geometry',
       2048,
-      () => new THREE.PlaneGeometry(2.68, 2.68),
+      () => new THREE.PlaneGeometry(2.85, 2.85),
+      (g) => g.dispose(),
+    );
+    const protostarJetGeo = this.registry.acquire(
+      'genesis:protostarJetGeo',
+      owner,
+      'geometry',
+      6144,
+      () => createBipolarJetGeometry(),
       (g) => g.dispose(),
     );
 
     SINGULARITIES.forEach((meta, idx) => {
       const root = new THREE.Group();
-      root.position.set(meta.pos[0], meta.pos[1], meta.pos[2]);
+      root.position.set(meta.pos[0] * this.layoutScaleX, meta.pos[1], meta.pos[2]);
 
       const baseColor = new THREE.Color(meta.color);
       const blackHoleGroup = new THREE.Group();
+
       const horizon = new THREE.Mesh(horizonGeo, horizonMat);
+      horizon.renderOrder = 1;
 
       const photonMat = this.registry.acquire(
         `genesis:bhPhotonMat:${idx}`,
@@ -653,6 +694,7 @@ export class HubScene implements SceneContract {
         (m) => m.dispose(),
       );
       const photonShell = new THREE.Mesh(photonGeo, photonMat);
+      photonShell.renderOrder = 2;
 
       const diskMat = this.registry.acquire(
         `genesis:bhDiskMat:${idx}`,
@@ -664,6 +706,7 @@ export class HubScene implements SceneContract {
       );
       const diskMesh = new THREE.Mesh(diskGeo, diskMat);
       diskMesh.rotation.set(meta.tiltX, 0, meta.tiltZ);
+      diskMesh.renderOrder = 3;
 
       const einsteinMat = this.registry.acquire(
         `genesis:bhEinsteinMat:${idx}`,
@@ -674,42 +717,48 @@ export class HubScene implements SceneContract {
         (m) => m.dispose(),
       );
       const einsteinRing = new THREE.Mesh(einsteinGeo, einsteinMat);
+      einsteinRing.renderOrder = 2;
 
       blackHoleGroup.add(horizon, photonShell, diskMesh, einsteinRing);
 
-      const planetGroup = new THREE.Group();
-      const planetMat = this.registry.acquire(
-        `genesis:planetMat:${idx}`,
+      const protostarGroup = new THREE.Group();
+      protostarGroup.rotation.set(0.24, 0, meta.tiltZ * 0.85);
+
+      const protostarCoreMat = this.registry.acquire(
+        `genesis:protostarCoreMat:${idx}`,
         owner,
         'material',
         1024,
-        () => createPlanetSurfaceMaterial(meta.color),
+        () => createProtostarCoreMaterial(meta.color),
         (m) => m.dispose(),
       );
-      const planetMesh = new THREE.Mesh(planetGeo, planetMat);
+      const protostarCoreMesh = new THREE.Mesh(protostarCoreGeo, protostarCoreMat);
+      protostarCoreMesh.renderOrder = 1;
 
-      const planetAtmoMat = this.registry.acquire(
-        `genesis:planetAtmoMat:${idx}`,
+      const protostarCocoonMat = this.registry.acquire(
+        `genesis:protostarCocoonMat:${idx}`,
         owner,
         'material',
         512,
-        () => createPlanetAtmosphereMaterial(meta.color),
+        () => createProtostarCocoonMaterial(meta.color),
         (m) => m.dispose(),
       );
-      const planetAtmo = new THREE.Mesh(planetAtmoGeo, planetAtmoMat);
+      const protostarCocoonMesh = new THREE.Mesh(protostarCocoonGeo, protostarCocoonMat);
+      protostarCocoonMesh.rotation.set(1.22, 0, 0);
+      protostarCocoonMesh.renderOrder = 3;
 
-      const planetRingMat = this.registry.acquire(
-        `genesis:planetRingMat:${idx}`,
+      const protostarJetMat = this.registry.acquire(
+        `genesis:protostarJetMat:${idx}`,
         owner,
         'material',
         512,
-        () => createPlanetRingMaterial(meta.color),
+        () => createProtostarJetMaterial(meta.color),
         (m) => m.dispose(),
       );
-      const planetRing = new THREE.Mesh(planetRingGeo, planetRingMat);
-      planetRing.rotation.set(1.22, 0, meta.tiltZ);
+      const protostarJetMesh = new THREE.Mesh(protostarJetGeo, protostarJetMat);
+      protostarJetMesh.renderOrder = 2;
 
-      planetGroup.add(planetMesh, planetAtmo, planetRing);
+      protostarGroup.add(protostarCoreMesh, protostarJetMesh, protostarCocoonMesh);
 
       const morphPulseMat = this.registry.acquire(
         `genesis:morphPulseMat:${idx}`,
@@ -721,30 +770,33 @@ export class HubScene implements SceneContract {
       );
       const morphPulseMesh = new THREE.Mesh(morphPulseGeo, morphPulseMat);
       morphPulseMesh.visible = false;
+      morphPulseMesh.renderOrder = 4;
 
       const initialMorph = this.completedDirections.has(meta.directionId) ? 1 : 0;
       blackHoleGroup.visible = initialMorph < 0.82;
       blackHoleGroup.scale.setScalar(initialMorph < 0.82 ? 1 : 0.001);
-      planetGroup.visible = initialMorph > 0.36;
-      planetGroup.scale.setScalar(initialMorph > 0.36 ? 1 : 0.001);
+      protostarGroup.visible = initialMorph > 0.36;
+      protostarGroup.scale.setScalar(initialMorph > 0.36 ? 1 : 0.001);
 
-      root.add(blackHoleGroup, planetGroup, morphPulseMesh);
-      this.rootGroup.add(root);
+      root.add(blackHoleGroup, protostarGroup, morphPulseMesh);
+      this.singularitiesGroup.add(root);
 
       this.singularities.set(meta.directionId, {
         meta,
         baseColor,
         root,
         blackHoleGroup,
-        planetGroup,
+        protostarGroup,
+        protostarCoreMesh,
+        protostarCocoonMesh,
         einsteinRing,
         morphPulseMesh,
         diskMat,
         einsteinMat,
         photonMat,
-        planetMat,
-        planetAtmoMat,
-        planetRingMat,
+        protostarCoreMat,
+        protostarCocoonMat,
+        protostarJetMat,
         morphPulseMat,
         morph: initialMorph,
       });
@@ -825,9 +877,9 @@ export class HubScene implements SceneContract {
       this.shootingStarList = [];
     }
 
-    const density = Math.max(0.25, profile.effects.particleDensity);
+    const density = Math.max(0.2, profile.effects.particleDensity);
 
-    const accCount = Math.round(860 * density);
+    const accCount = Math.max(240, Math.round(820 * density));
     const accGeo = this.registry.acquire(
       'genesis:accretionGeo',
       owner,
@@ -865,7 +917,7 @@ export class HubScene implements SceneContract {
           colors[i3] = tmp.r;
           colors[i3 + 1] = tmp.g;
           colors[i3 + 2] = tmp.b;
-          sizes[i] = 0.055 + Math.random() * 0.075;
+          sizes[i] = 0.055 + Math.random() * 0.072;
           phases[i] = Math.random() * Math.PI * 2;
         }
 
@@ -890,7 +942,7 @@ export class HubScene implements SceneContract {
     this.accretionCloud.rotation.set(0.32, 0, -0.18);
     this.starGroup.add(this.accretionCloud);
 
-    const asteroidCount = Math.max(60, Math.round(160 * density));
+    const asteroidCount = Math.max(48, Math.round(156 * density));
     const instColors = new Float32Array(asteroidCount * 3);
     const instHeats = new Float32Array(asteroidCount);
     const instSeeds = new Float32Array(asteroidCount);
@@ -901,10 +953,10 @@ export class HubScene implements SceneContract {
       const angle = Math.random() * Math.PI * 2;
       const inclination = (Math.random() - 0.5) * 0.92;
       const yPhase = Math.random() * Math.PI * 2;
-      const sizeRoll = Math.pow(Math.random(), 1.85);
-      const baseScale = 0.36 + sizeRoll * 1.06;
-      const mass = 0.55 + Math.pow(baseScale, 2.4) * 1.45;
-      const spinDamp = 0.46 / (0.42 + baseScale);
+      const normMass = Math.pow(Math.random(), 1.9);
+      const baseScale = 0.32 + normMass * 1.16;
+      const mass = 0.45 + Math.pow(baseScale, 2.6) * 1.85;
+      const spinDamp = 0.42 / (0.38 + baseScale * 1.25);
 
       const x = Math.cos(angle) * radius;
       const y = Math.sin(angle + yPhase) * inclination;
@@ -913,10 +965,11 @@ export class HubScene implements SceneContract {
       this.asteroidList.push({
         angle,
         radius,
-        orbitSpeed: 0.48 + Math.random() * 0.24,
+        orbitSpeed: (0.58 - normMass * 0.22) + Math.random() * 0.16,
         inclination,
         yPhase,
         baseScale,
+        normMass,
         mass,
         scaleX: 0.72 + Math.random() * 0.56,
         scaleY: 0.62 + Math.random() * 0.48,
@@ -940,7 +993,7 @@ export class HubScene implements SceneContract {
         state: 'orbit',
         siphonTargetId: null,
         siphonProgress: 0,
-        siphonDuration: 1.8,
+        siphonDuration: 2.0,
         siphonSwirlSign: i % 2 === 0 ? 1 : -1,
         siphonArcX: 0,
         siphonArcY: 0,
@@ -1004,8 +1057,8 @@ export class HubScene implements SceneContract {
     this.asteroidMesh.instanceMatrix.needsUpdate = true;
     this.starGroup.add(this.asteroidMesh);
 
-    const infallCount = Math.max(42, Math.round(115 * density));
-    const initialFallers = Math.max(6, Math.round(infallCount * 0.12));
+    const infallCount = Math.max(36, Math.round(108 * density));
+    const initialFallers = Math.max(5, Math.round(infallCount * 0.12));
     const infallPos = new Float32Array(infallCount * 3);
     const infallCol = new Float32Array(infallCount * 3);
     const infallSize = new Float32Array(infallCount);
@@ -1016,7 +1069,7 @@ export class HubScene implements SceneContract {
     for (let i = 0; i < infallCount; i += 1) {
       const radius = 2.02 + Math.random() * 4.05;
       const angle = Math.random() * Math.PI * 2;
-      const baseSize = 0.09 + Math.random() * 0.085;
+      const baseSize = 0.088 + Math.random() * 0.082;
       const isInitialFaller = i < initialFallers;
       const item: InfallParticle = {
         angle,
@@ -1045,7 +1098,7 @@ export class HubScene implements SceneContract {
       infallCol[i3 + 2] = 0.14;
       infallSize[i] = baseSize;
       infallFlash[i] = 0;
-      infallAlpha[i] = 0.58;
+      infallAlpha[i] = 0.56;
     }
 
     const infallGeo = this.registry.acquire(
@@ -1076,7 +1129,7 @@ export class HubScene implements SceneContract {
     this.infallPoints = new THREE.Points(infallGeo, this.infallMat);
     this.starGroup.add(this.infallPoints);
 
-    const windCount = Math.max(24, Math.round(76 * density));
+    const windCount = Math.max(20, Math.round(72 * density));
     const windPos = new Float32Array(windCount * 3);
     const windAlpha = new Float32Array(windCount);
     const windSize = new Float32Array(windCount);
@@ -1090,7 +1143,7 @@ export class HubScene implements SceneContract {
       const dirZ = Math.sin(phi) * Math.sin(theta);
       const maxRadius = 4.2 + Math.random() * 2.5;
       const radius = 1.4 + Math.random() * (maxRadius - 1.4);
-      const baseSize = 0.08 + Math.random() * 0.095;
+      const baseSize = 0.078 + Math.random() * 0.092;
 
       this.solarWindList.push({
         dirX,
@@ -1136,7 +1189,7 @@ export class HubScene implements SceneContract {
     this.solarWindPoints = new THREE.Points(windGeo, this.solarWindMat);
     this.starGroup.add(this.solarWindPoints);
 
-    const bgCount = Math.max(360, Math.round(1450 * density));
+    const bgCount = Math.max(460, Math.round(1650 * density));
     const bgGeo = this.registry.acquire(
       'genesis:starfieldGeo',
       owner,
@@ -1153,30 +1206,48 @@ export class HubScene implements SceneContract {
 
         for (let i = 0; i < bgCount; i += 1) {
           const i3 = i * 3;
-          const r = 18 + Math.random() * 48;
+          const r = 18 + Math.random() * 50;
           const theta = Math.random() * Math.PI * 2;
-          const inMilkyWay = i % 3 === 0;
-          const phi = inMilkyWay
-            ? Math.PI * 0.5 + (Math.random() - 0.5) * 0.68
-            : Math.acos(2 * Math.random() - 1);
+          const inMilkyWay = i % 5 < 2;
 
-          pos[i3] = r * Math.sin(phi) * Math.cos(theta);
-          pos[i3 + 1] = r * Math.cos(phi);
-          pos[i3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+          let sx: number;
+          let sy: number;
+          let sz: number;
+
+          if (inMilkyWay) {
+            const bandSpread = (Math.random() + Math.random() - 1) * 0.34;
+            const rawX = Math.cos(theta);
+            const rawZ = Math.sin(theta);
+            const tiltedY = bandSpread - rawX * 0.32 + rawZ * 0.16;
+            const norm = Math.max(0.001, Math.hypot(rawX, tiltedY, rawZ));
+            sx = (rawX / norm) * r;
+            sy = (tiltedY / norm) * r;
+            sz = (rawZ / norm) * r;
+          } else {
+            const phi = Math.acos(2 * Math.random() - 1);
+            sx = r * Math.sin(phi) * Math.cos(theta);
+            sy = r * Math.cos(phi);
+            sz = r * Math.sin(phi) * Math.sin(theta);
+          }
+
+          pos[i3] = sx;
+          pos[i3 + 1] = sy;
+          pos[i3 + 2] = sz;
 
           const tier = Math.random();
-          if (tier > 0.96) {
-            sizes[i] = 4.2 + Math.random() * 2.4;
-          } else if (tier > 0.78) {
-            sizes[i] = 2.0 + Math.random() * 1.5;
+          if (tier > 0.968) {
+            sizes[i] = 4.2 + Math.random() * 2.2;
+          } else if (tier > 0.8) {
+            sizes[i] = 1.9 + Math.random() * 1.4;
           } else {
-            sizes[i] = 0.85 + Math.random() * 1.15;
+            sizes[i] = 0.75 + Math.random() * 1.05;
           }
 
           phases[i] = Math.random() * Math.PI * 2;
-          speeds[i] = 0.7 + Math.random() * 2.6;
+          speeds[i] = 0.65 + Math.random() * 2.5;
 
-          const hex = STAR_PALETTE[i % STAR_PALETTE.length] ?? 0xffffff;
+          const specIdx = Math.floor(Math.random() * STAR_SPECTRAL_PALETTE.length);
+          const hex = STAR_SPECTRAL_PALETTE[specIdx] ?? 0xffffff;
           starCol.setHex(hex);
           colors[i3] = starCol.r;
           colors[i3 + 1] = starCol.g;
@@ -1204,7 +1275,7 @@ export class HubScene implements SceneContract {
     this.starfield = new THREE.Points(bgGeo, this.starfieldMat);
     this.rootGroup.add(this.starfield);
 
-    const meteorCount = 5;
+    const meteorCount = profile.tier === 'LITE' ? 3 : 5;
     const meteorPos = new Float32Array(meteorCount * 6);
     const meteorAlpha = new Float32Array(meteorCount * 2);
     const meteorCol = new Float32Array(meteorCount * 6);
@@ -1376,7 +1447,7 @@ export class HubScene implements SceneContract {
     const totalCount = this.asteroidList.length;
     const activeDir = this.highlightedDirection;
     const activeSingularity = activeDir ? this.singularities.get(activeDir) ?? null : null;
-    const maxSiphoned = activeSingularity ? Math.round(totalCount * 0.8) : 0;
+    const maxSiphoned = activeSingularity ? Math.round(totalCount * 0.82) : 0;
 
     let siphoningCount = 0;
     for (let i = 0; i < totalCount; i += 1) {
@@ -1395,7 +1466,7 @@ export class HubScene implements SceneContract {
       a.rotZ += safeDt * a.spinZ;
 
       const keplerRate = a.orbitSpeed / Math.pow(Math.max(1.5, a.radius), 1.5);
-      const omega = 3.8 / Math.sqrt(a.mass);
+      const omega = 3.9 / Math.sqrt(a.mass);
       const stiffness = omega * omega;
       const damping = 2.0 * omega;
       const invMass = 1 / a.mass;
@@ -1415,7 +1486,7 @@ export class HubScene implements SceneContract {
         const by = Math.sin(a.angle + a.yPhase) * a.inclination;
         const bz = Math.sin(a.angle) * a.radius;
 
-        this.computeRayRepelInto(bx, by, bz, 0.86, 0.56 * invMass);
+        this.computeRayRepelInto(bx, by, bz, 0.84, 0.54 * invMass);
         a.repelVx += (stiffness * (this.repelOut.x - a.repelX) - damping * a.repelVx) * safeDt;
         a.repelVy += (stiffness * (this.repelOut.y - a.repelY) - damping * a.repelVy) * safeDt;
         a.repelVz += (stiffness * (this.repelOut.z - a.repelZ) - damping * a.repelVz) * safeDt;
@@ -1428,17 +1499,18 @@ export class HubScene implements SceneContract {
         curZ = bz + a.repelZ;
         scaleMult = a.spawnScale;
 
+        const detachRate = 4.2 / (0.45 + a.mass * 1.15);
         if (
           activeSingularity &&
           activeDir &&
           a.spawnScale > 0.72 &&
           siphoningCount < maxSiphoned &&
-          Math.random() < safeDt * (2.6 / Math.sqrt(a.mass))
+          Math.random() < safeDt * detachRate
         ) {
           a.state = 'siphoning';
           a.siphonTargetId = activeDir;
           a.siphonProgress = 0;
-          a.siphonDuration = (1.35 + Math.random() * 0.9) * (0.78 + a.mass * 0.14);
+          a.siphonDuration = 0.95 + a.normMass * 2.85 + Math.random() * (0.35 + a.normMass * 0.55);
           a.startX = curX;
           a.startY = curY;
           a.startZ = curZ;
@@ -1448,9 +1520,10 @@ export class HubScene implements SceneContract {
           a.repelVx = 0;
           a.repelVy = 0;
           a.repelVz = 0;
-          a.siphonArcX = (Math.random() - 0.5) * 3.0;
-          a.siphonArcY = (Math.random() - 0.5) * 2.5;
-          a.siphonArcZ = 0.6 + (Math.random() - 0.5) * 2.0;
+          const arcSpread = 2.4 + a.normMass * 1.4;
+          a.siphonArcX = (Math.random() - 0.5) * arcSpread;
+          a.siphonArcY = (Math.random() - 0.5) * (arcSpread * 0.84);
+          a.siphonArcZ = 0.55 + (Math.random() - 0.5) * 1.9;
           siphoningCount += 1;
         }
       } else if (a.state === 'siphoning') {
@@ -1460,8 +1533,8 @@ export class HubScene implements SceneContract {
           a.startY = a.posY;
           a.startZ = a.posZ;
           a.siphonProgress = 0;
-          a.siphonDuration = (1.15 + Math.random() * 0.7) * (0.8 + a.mass * 0.12);
-        } else if (!activeDir && a.siphonProgress < 0.68) {
+          a.siphonDuration = 0.9 + a.normMass * 2.55 + Math.random() * 0.45;
+        } else if (!activeDir && a.siphonProgress < 0.72) {
           a.state = 'returning';
           a.startX = a.posX;
           a.startY = a.posY;
@@ -1480,13 +1553,14 @@ export class HubScene implements SceneContract {
           if (!targetInst) {
             a.state = 'orbit';
           } else {
-            a.siphonProgress += safeDt / Math.max(0.5, a.siphonDuration);
+            a.siphonProgress += safeDt / Math.max(0.55, a.siphonDuration);
             const t = Math.min(1, a.siphonProgress);
-            const ease = Math.pow(t, 1.82);
+            const inertiaPower = 1.45 + a.normMass * 1.55;
+            const ease = Math.pow(t, inertiaPower);
 
-            const tx = targetInst.meta.pos[0];
-            const ty = targetInst.meta.pos[1];
-            const tz = targetInst.meta.pos[2];
+            const tx = targetInst.root.position.x;
+            const ty = targetInst.root.position.y;
+            const tz = targetInst.root.position.z;
 
             const midX = (a.startX + tx) * 0.5 + a.siphonArcX;
             const midY = (a.startY + ty) * 0.5 + a.siphonArcY;
@@ -1497,8 +1571,9 @@ export class HubScene implements SceneContract {
             const bezY = invT * invT * a.startY + 2 * invT * ease * midY + ease * ease * ty;
             const bezZ = invT * invT * a.startZ + 2 * invT * ease * midZ + ease * ease * tz;
 
-            const vortexAmp = Math.sin(t * Math.PI) * 0.64 * (1 - t * 0.55);
-            const vortexAngle = t * 7.8 * a.siphonSwirlSign + a.yPhase;
+            const swirlFactor = 1.0 - a.normMass * 0.45;
+            const vortexAmp = Math.sin(t * Math.PI) * 0.62 * swirlFactor * (1 - t * 0.55);
+            const vortexAngle = t * (8.6 - a.normMass * 3.4) * a.siphonSwirlSign + a.yPhase;
             const bx = bezX + Math.cos(vortexAngle) * vortexAmp;
             const by = bezY + Math.sin(vortexAngle) * vortexAmp * 0.72;
             const bz = bezZ + Math.sin(vortexAngle * 0.7) * vortexAmp * 0.52;
@@ -1515,9 +1590,9 @@ export class HubScene implements SceneContract {
             curY = by + a.repelY;
             curZ = bz + a.repelZ;
 
-            targetHeat = Math.min(1, t * 1.45);
+            targetHeat = Math.min(1, ease * 1.45 + t * 0.25);
             tintColor = targetInst.baseColor;
-            scaleMult = t > 0.82 ? Math.max(0.01, (1 - t) / 0.18) : 1;
+            scaleMult = t > 0.84 ? Math.max(0.01, (1 - t) / 0.16) : 1;
 
             if (a.siphonProgress >= 1) {
               a.state = 'orbit';
@@ -1548,7 +1623,7 @@ export class HubScene implements SceneContract {
 
       if (a.state === 'returning') {
         a.angle += safeDt * keplerRate;
-        a.returnProgress = Math.min(1, a.returnProgress + safeDt * (0.95 / Math.sqrt(a.mass)));
+        a.returnProgress = Math.min(1, a.returnProgress + safeDt * (1.0 / (0.65 + a.normMass * 0.95)));
         const s = a.returnProgress * a.returnProgress * (3 - 2 * a.returnProgress);
 
         const ox = Math.cos(a.angle) * a.radius;
@@ -1599,7 +1674,7 @@ export class HubScene implements SceneContract {
     const flashAttr = this.infallPoints.geometry.getAttribute('aFlash') as THREE.BufferAttribute;
     const alphaAttr = this.infallPoints.geometry.getAttribute('aAlpha') as THREE.BufferAttribute;
 
-    const targetFallers = Math.max(6, Math.round(this.infallList.length * 0.12));
+    const targetFallers = Math.max(5, Math.round(this.infallList.length * 0.12));
     let fallingCount = 0;
     for (const p of this.infallList) {
       if (p.state === 'falling') fallingCount += 1;
@@ -1805,10 +1880,39 @@ export class HubScene implements SceneContract {
   resize(width: number, height: number, dpr: number): void {
     const safeHeight = Math.max(1, height);
     this.currentDpr = Math.max(1, dpr);
-    this.camera.aspect = width / safeHeight;
-    const isPortrait = this.camera.aspect < 0.92;
-    this.cameraState.baseZ = isPortrait ? 11.4 : 9.2;
-    this.cameraState.desktopShiftX = isPortrait ? 0 : -1.85;
+    const aspect = width / safeHeight;
+    this.camera.aspect = aspect;
+
+    const isPortrait = aspect < 0.92;
+    const isTablet = aspect >= 0.92 && aspect < 1.32;
+    const isMobileLandscape = height < 520 && aspect >= 1.32;
+
+    if (isPortrait) {
+      this.cameraState.baseZ = aspect < 0.62 ? 12.8 : 11.4;
+      this.cameraState.desktopShiftX = 0;
+      this.layoutScaleX = aspect < 0.62 ? 0.56 : 0.72;
+    } else if (isMobileLandscape) {
+      this.cameraState.baseZ = 10.6;
+      this.cameraState.desktopShiftX = -1.25;
+      this.layoutScaleX = 0.92;
+    } else if (isTablet) {
+      this.cameraState.baseZ = 10.2;
+      this.cameraState.desktopShiftX = -1.15;
+      this.layoutScaleX = 0.86;
+    } else {
+      this.cameraState.baseZ = 9.2;
+      this.cameraState.desktopShiftX = -1.85;
+      this.layoutScaleX = 1.0;
+    }
+
+    for (const inst of this.singularities.values()) {
+      inst.root.position.set(
+        inst.meta.pos[0] * this.layoutScaleX,
+        inst.meta.pos[1],
+        inst.meta.pos[2],
+      );
+    }
+
     this.camera.updateProjectionMatrix();
 
     if (this.accretionMat) {
@@ -1928,7 +2032,8 @@ export class HubScene implements SceneContract {
     }
 
     const targetPointerStrength = this.pointerActive && this.motionMultiplier > 0 ? 1 : 0;
-    this.pointerStrength += (targetPointerStrength - this.pointerStrength) * Math.min(1, deltaTimeSec * 6.5);
+    this.pointerStrength +=
+      (targetPointerStrength - this.pointerStrength) * Math.min(1, deltaTimeSec * 6.5);
 
     if (this.pointerActive) {
       this.raycaster.setFromCamera(this.pointerVec, this.camera);
@@ -1967,10 +2072,9 @@ export class HubScene implements SceneContract {
       inst.blackHoleGroup.visible = inst.morph < 0.82;
       inst.blackHoleGroup.scale.setScalar(bhScale);
 
-      const planetScale = Math.max(0.001, (inst.morph - 0.32) / 0.68);
-      inst.planetGroup.visible = inst.morph > 0.33;
-      inst.planetGroup.scale.setScalar(Math.min(1, planetScale));
-      inst.planetGroup.rotation.y += dt * 0.24;
+      const protoScale = Math.max(0.001, (inst.morph - 0.32) / 0.68);
+      inst.protostarGroup.visible = inst.morph > 0.33;
+      inst.protostarGroup.scale.setScalar(Math.min(1, protoScale));
 
       const isTransforming = inst.morph > 0.04 && inst.morph < 0.96;
       inst.morphPulseMesh.visible = isTransforming;
@@ -1979,14 +2083,22 @@ export class HubScene implements SceneContract {
         (inst.morphPulseMat.uniforms as MorphPulseUniforms).uProgress.value = inst.morph;
       }
 
-      if (inst.planetGroup.visible) {
-        (inst.planetMat.uniforms as PlanetUniforms).uTime.value = this.elapsedSec;
-        const atmoU = inst.planetAtmoMat.uniforms as PlanetAtmosphereUniforms;
-        const ringU = inst.planetRingMat.uniforms as PlanetRingUniforms;
-        ringU.uTime.value = this.elapsedSec;
-        const targetPlanetGlow = isFocused ? 1.35 : 0.95;
-        atmoU.uIntensity.value += (targetPlanetGlow - atmoU.uIntensity.value) * lerpRate;
-        ringU.uIntensity.value += (targetPlanetGlow - ringU.uIntensity.value) * lerpRate;
+      if (inst.protostarGroup.visible) {
+        inst.protostarCoreMesh.rotation.y += dt * 0.42;
+        inst.protostarCocoonMesh.rotation.z -= dt * 0.28;
+
+        const coreU = inst.protostarCoreMat.uniforms as ProtostarCoreUniforms;
+        const cocoonU = inst.protostarCocoonMat.uniforms as ProtostarCocoonUniforms;
+        const jetU = inst.protostarJetMat.uniforms as ProtostarJetUniforms;
+
+        coreU.uTime.value = this.elapsedSec;
+        cocoonU.uTime.value = this.elapsedSec;
+        jetU.uTime.value = this.elapsedSec;
+
+        const targetProtoInt = isFocused ? 1.45 : 1.0;
+        coreU.uIntensity.value += (targetProtoInt - coreU.uIntensity.value) * lerpRate;
+        cocoonU.uIntensity.value += (targetProtoInt - cocoonU.uIntensity.value) * lerpRate;
+        jetU.uIntensity.value += (targetProtoInt - jetU.uIntensity.value) * lerpRate;
       }
 
       if (inst.blackHoleGroup.visible) {
@@ -2003,8 +2115,8 @@ export class HubScene implements SceneContract {
 
         const targetInt = isFocused ? 1.52 : 0.92;
         dUniforms.uIntensity.value += (targetInt - dUniforms.uIntensity.value) * lerpRate;
-        eUniforms.uIntensity.value += (targetInt * 0.62 - eUniforms.uIntensity.value) * lerpRate;
-        pUniforms.uIntensity.value += (targetInt * 0.95 - pUniforms.uIntensity.value) * lerpRate;
+        eUniforms.uIntensity.value += (targetInt * 0.68 - eUniforms.uIntensity.value) * lerpRate;
+        pUniforms.uIntensity.value += (targetInt * 0.96 - pUniforms.uIntensity.value) * lerpRate;
       }
 
       const targetRootScale = isFocused ? 1.24 : 0.96;
@@ -2021,6 +2133,7 @@ export class HubScene implements SceneContract {
     }
     this.threeScene.remove(this.rootGroup);
     this.starGroup.clear();
+    this.singularitiesGroup.clear();
     this.rootGroup.clear();
     this.registry.releaseOwner(`scene:${this.id}`);
     this.nebulaMat = null;
