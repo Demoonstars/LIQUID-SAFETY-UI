@@ -130,6 +130,7 @@ interface AsteroidItem {
   inclination: number;
   yPhase: number;
   baseScale: number;
+  mass: number;
   scaleX: number;
   scaleY: number;
   scaleZ: number;
@@ -143,6 +144,9 @@ interface AsteroidItem {
   repelX: number;
   repelY: number;
   repelZ: number;
+  repelVx: number;
+  repelVy: number;
+  repelVz: number;
   posX: number;
   posY: number;
   posZ: number;
@@ -823,7 +827,7 @@ export class HubScene implements SceneContract {
 
     const density = Math.max(0.25, profile.effects.particleDensity);
 
-    const accCount = Math.round(920 * density);
+    const accCount = Math.round(860 * density);
     const accGeo = this.registry.acquire(
       'genesis:accretionGeo',
       owner,
@@ -836,18 +840,18 @@ export class HubScene implements SceneContract {
         const sizes = new Float32Array(accCount);
         const phases = new Float32Array(accCount);
 
-        const hot = new THREE.Color(0xffe6ad);
-        const mid = new THREE.Color(0xe69432);
-        const cool = new THREE.Color(0x5282cf);
+        const hot = new THREE.Color(0xf6b858);
+        const mid = new THREE.Color(0xc87424);
+        const cool = new THREE.Color(0x4a74ba);
         const tmp = new THREE.Color();
 
         for (let i = 0; i < accCount; i += 1) {
           const i3 = i * 3;
           const t = Math.pow(Math.random(), 1.25);
-          const radius = 1.85 + t * 4.55;
+          const radius = 1.92 + t * 4.55;
           const arm = i % 3;
           const spinAngle = radius * 1.35 + (arm * Math.PI * 2) / 3 + (Math.random() - 0.5) * 1.2;
-          const spreadY = (Math.random() - 0.5) * (0.3 + t * 0.78);
+          const spreadY = (Math.random() - 0.5) * (0.28 + t * 0.74);
 
           positions[i3] = Math.cos(spinAngle) * radius;
           positions[i3 + 1] = spreadY;
@@ -861,7 +865,7 @@ export class HubScene implements SceneContract {
           colors[i3] = tmp.r;
           colors[i3 + 1] = tmp.g;
           colors[i3 + 2] = tmp.b;
-          sizes[i] = 0.08 + Math.random() * 0.1;
+          sizes[i] = 0.055 + Math.random() * 0.075;
           phases[i] = Math.random() * Math.PI * 2;
         }
 
@@ -893,12 +897,14 @@ export class HubScene implements SceneContract {
     this.asteroidList = [];
 
     for (let i = 0; i < asteroidCount; i += 1) {
-      const radius = 1.94 + Math.pow(Math.random(), 0.94) * 3.45;
+      const radius = 1.98 + Math.pow(Math.random(), 0.94) * 3.55;
       const angle = Math.random() * Math.PI * 2;
-      const inclination = (Math.random() - 0.5) * 0.95;
+      const inclination = (Math.random() - 0.5) * 0.92;
       const yPhase = Math.random() * Math.PI * 2;
       const sizeRoll = Math.pow(Math.random(), 1.85);
-      const baseScale = 0.36 + sizeRoll * 1.02;
+      const baseScale = 0.36 + sizeRoll * 1.06;
+      const mass = 0.55 + Math.pow(baseScale, 2.4) * 1.45;
+      const spinDamp = 0.46 / (0.42 + baseScale);
 
       const x = Math.cos(angle) * radius;
       const y = Math.sin(angle + yPhase) * inclination;
@@ -907,30 +913,34 @@ export class HubScene implements SceneContract {
       this.asteroidList.push({
         angle,
         radius,
-        orbitSpeed: 0.22 + Math.random() * 0.4,
+        orbitSpeed: 0.48 + Math.random() * 0.24,
         inclination,
         yPhase,
         baseScale,
+        mass,
         scaleX: 0.72 + Math.random() * 0.56,
         scaleY: 0.62 + Math.random() * 0.48,
         scaleZ: 0.74 + Math.random() * 0.56,
         rotX: Math.random() * Math.PI * 2,
         rotY: Math.random() * Math.PI * 2,
         rotZ: Math.random() * Math.PI * 2,
-        spinX: (Math.random() - 0.5) * 1.15,
-        spinY: (Math.random() - 0.5) * 1.15,
-        spinZ: (Math.random() - 0.5) * 0.95,
+        spinX: (Math.random() - 0.5) * spinDamp,
+        spinY: (Math.random() - 0.5) * spinDamp,
+        spinZ: (Math.random() - 0.5) * spinDamp * 0.8,
         spawnScale: 1,
         repelX: 0,
         repelY: 0,
         repelZ: 0,
+        repelVx: 0,
+        repelVy: 0,
+        repelVz: 0,
         posX: x,
         posY: y,
         posZ: z,
         state: 'orbit',
         siphonTargetId: null,
         siphonProgress: 0,
-        siphonDuration: 1.4,
+        siphonDuration: 1.8,
         siphonSwirlSign: i % 2 === 0 ? 1 : -1,
         siphonArcX: 0,
         siphonArcY: 0,
@@ -994,8 +1004,8 @@ export class HubScene implements SceneContract {
     this.asteroidMesh.instanceMatrix.needsUpdate = true;
     this.starGroup.add(this.asteroidMesh);
 
-    const infallCount = Math.max(46, Math.round(135 * density));
-    const initialFallers = Math.max(6, Math.round(infallCount * 0.1));
+    const infallCount = Math.max(42, Math.round(115 * density));
+    const initialFallers = Math.max(6, Math.round(infallCount * 0.12));
     const infallPos = new Float32Array(infallCount * 3);
     const infallCol = new Float32Array(infallCount * 3);
     const infallSize = new Float32Array(infallCount);
@@ -1004,15 +1014,15 @@ export class HubScene implements SceneContract {
     this.infallList = [];
 
     for (let i = 0; i < infallCount; i += 1) {
-      const radius = 1.98 + Math.random() * 4.05;
+      const radius = 2.02 + Math.random() * 4.05;
       const angle = Math.random() * Math.PI * 2;
-      const baseSize = 0.18 + Math.random() * 0.18;
+      const baseSize = 0.09 + Math.random() * 0.085;
       const isInitialFaller = i < initialFallers;
       const item: InfallParticle = {
         angle,
         radius,
-        orbitSpeed: 0.34 + Math.random() * 0.56,
-        yAmp: (Math.random() - 0.5) * 0.88,
+        orbitSpeed: 0.42 + Math.random() * 0.44,
+        yAmp: (Math.random() - 0.5) * 0.86,
         yPhase: Math.random() * Math.PI * 2,
         baseSize,
         spawnAlpha: 1,
@@ -1030,12 +1040,12 @@ export class HubScene implements SceneContract {
       infallPos[i3 + 1] = Math.sin(item.yPhase) * item.yAmp;
       infallPos[i3 + 2] = Math.sin(angle) * radius;
 
-      infallCol[i3] = 1.0;
-      infallCol[i3 + 1] = 0.8;
-      infallCol[i3 + 2] = 0.46;
+      infallCol[i3] = 0.96;
+      infallCol[i3 + 1] = 0.54;
+      infallCol[i3 + 2] = 0.14;
       infallSize[i] = baseSize;
       infallFlash[i] = 0;
-      infallAlpha[i] = 0.9;
+      infallAlpha[i] = 0.58;
     }
 
     const infallGeo = this.registry.acquire(
@@ -1066,7 +1076,7 @@ export class HubScene implements SceneContract {
     this.infallPoints = new THREE.Points(infallGeo, this.infallMat);
     this.starGroup.add(this.infallPoints);
 
-    const windCount = Math.max(24, Math.round(80 * density));
+    const windCount = Math.max(24, Math.round(76 * density));
     const windPos = new Float32Array(windCount * 3);
     const windAlpha = new Float32Array(windCount);
     const windSize = new Float32Array(windCount);
@@ -1080,14 +1090,14 @@ export class HubScene implements SceneContract {
       const dirZ = Math.sin(phi) * Math.sin(theta);
       const maxRadius = 4.2 + Math.random() * 2.5;
       const radius = 1.4 + Math.random() * (maxRadius - 1.4);
-      const baseSize = 0.11 + Math.random() * 0.13;
+      const baseSize = 0.08 + Math.random() * 0.095;
 
       this.solarWindList.push({
         dirX,
         dirY,
         dirZ,
         radius,
-        speed: 0.68 + Math.random() * 1.05,
+        speed: 0.62 + Math.random() * 0.95,
         maxRadius,
         baseSize,
       });
@@ -1096,7 +1106,7 @@ export class HubScene implements SceneContract {
       windPos[i3] = dirX * radius;
       windPos[i3 + 1] = dirY * radius;
       windPos[i3 + 2] = dirZ * radius;
-      windAlpha[i] = 0.22;
+      windAlpha[i] = 0.18;
       windSize[i] = baseSize;
     }
 
@@ -1288,7 +1298,7 @@ export class HubScene implements SceneContract {
     const maxSq = repelRadius * repelRadius;
     if (distSq >= maxSq) return;
 
-    const dist = Math.max(0.08, Math.sqrt(distSq));
+    const dist = Math.max(0.06, Math.sqrt(distSq));
     const f = 1 - dist / repelRadius;
     const smoothF = f * f * (3 - 2 * f) * pushScale * this.pointerStrength;
     const inv = 1 / dist;
@@ -1300,9 +1310,9 @@ export class HubScene implements SceneContract {
     const ty = rdz * ox - rdx * oz;
     const tz = rdx * oy - rdy * ox;
 
-    this.repelOut.x = (ox + tx * 0.42) * smoothF;
-    this.repelOut.y = (oy + ty * 0.42) * smoothF;
-    this.repelOut.z = (oz + tz * 0.42) * smoothF;
+    this.repelOut.x = (ox + tx * 0.36) * smoothF;
+    this.repelOut.y = (oy + ty * 0.36) * smoothF;
+    this.repelOut.z = (oz + tz * 0.36) * smoothF;
   }
 
   private updateShootingStars(dt: number): void {
@@ -1362,6 +1372,7 @@ export class HubScene implements SceneContract {
       return;
     }
 
+    const safeDt = Math.min(dt, 0.05);
     const totalCount = this.asteroidList.length;
     const activeDir = this.highlightedDirection;
     const activeSingularity = activeDir ? this.singularities.get(activeDir) ?? null : null;
@@ -1373,16 +1384,21 @@ export class HubScene implements SceneContract {
       if (a && a.state === 'siphoning') siphoningCount += 1;
     }
 
-    const repelDamp = 1 - Math.exp(-Math.max(dt, 0.008) * 7.5);
-    const heatDamp = 1 - Math.exp(-Math.max(dt, 0.008) * 5.0);
+    const heatDamp = 1 - Math.exp(-Math.max(safeDt, 0.008) * 4.2);
 
     for (let i = 0; i < totalCount; i += 1) {
       const a = this.asteroidList[i];
       if (!a) continue;
 
-      a.rotX += dt * a.spinX;
-      a.rotY += dt * a.spinY;
-      a.rotZ += dt * a.spinZ;
+      a.rotX += safeDt * a.spinX;
+      a.rotY += safeDt * a.spinY;
+      a.rotZ += safeDt * a.spinZ;
+
+      const keplerRate = a.orbitSpeed / Math.pow(Math.max(1.5, a.radius), 1.5);
+      const omega = 3.8 / Math.sqrt(a.mass);
+      const stiffness = omega * omega;
+      const damping = 2.0 * omega;
+      const invMass = 1 / a.mass;
 
       let curX = a.posX;
       let curY = a.posY;
@@ -1392,17 +1408,20 @@ export class HubScene implements SceneContract {
       let tintColor = this.neutralRockColor;
 
       if (a.state === 'orbit') {
-        a.angle += dt * a.orbitSpeed * (2.5 / Math.max(1.5, a.radius));
-        a.spawnScale = Math.min(1, a.spawnScale + dt * 1.65);
+        a.angle += safeDt * keplerRate;
+        a.spawnScale = Math.min(1, a.spawnScale + safeDt * 1.1);
 
         const bx = Math.cos(a.angle) * a.radius;
         const by = Math.sin(a.angle + a.yPhase) * a.inclination;
         const bz = Math.sin(a.angle) * a.radius;
 
-        this.computeRayRepelInto(bx, by, bz, 2.35, 1.38);
-        a.repelX += (this.repelOut.x - a.repelX) * repelDamp;
-        a.repelY += (this.repelOut.y - a.repelY) * repelDamp;
-        a.repelZ += (this.repelOut.z - a.repelZ) * repelDamp;
+        this.computeRayRepelInto(bx, by, bz, 0.86, 0.56 * invMass);
+        a.repelVx += (stiffness * (this.repelOut.x - a.repelX) - damping * a.repelVx) * safeDt;
+        a.repelVy += (stiffness * (this.repelOut.y - a.repelY) - damping * a.repelVy) * safeDt;
+        a.repelVz += (stiffness * (this.repelOut.z - a.repelZ) - damping * a.repelVz) * safeDt;
+        a.repelX += a.repelVx * safeDt;
+        a.repelY += a.repelVy * safeDt;
+        a.repelZ += a.repelVz * safeDt;
 
         curX = bx + a.repelX;
         curY = by + a.repelY;
@@ -1414,18 +1433,24 @@ export class HubScene implements SceneContract {
           activeDir &&
           a.spawnScale > 0.72 &&
           siphoningCount < maxSiphoned &&
-          Math.random() < dt * 2.85
+          Math.random() < safeDt * (2.6 / Math.sqrt(a.mass))
         ) {
           a.state = 'siphoning';
           a.siphonTargetId = activeDir;
           a.siphonProgress = 0;
-          a.siphonDuration = 1.05 + Math.random() * 0.95;
+          a.siphonDuration = (1.35 + Math.random() * 0.9) * (0.78 + a.mass * 0.14);
           a.startX = curX;
           a.startY = curY;
           a.startZ = curZ;
-          a.siphonArcX = (Math.random() - 0.5) * 3.2;
-          a.siphonArcY = (Math.random() - 0.5) * 2.8;
-          a.siphonArcZ = 0.65 + (Math.random() - 0.5) * 2.2;
+          a.repelX = 0;
+          a.repelY = 0;
+          a.repelZ = 0;
+          a.repelVx = 0;
+          a.repelVy = 0;
+          a.repelVz = 0;
+          a.siphonArcX = (Math.random() - 0.5) * 3.0;
+          a.siphonArcY = (Math.random() - 0.5) * 2.5;
+          a.siphonArcZ = 0.6 + (Math.random() - 0.5) * 2.0;
           siphoningCount += 1;
         }
       } else if (a.state === 'siphoning') {
@@ -1435,14 +1460,17 @@ export class HubScene implements SceneContract {
           a.startY = a.posY;
           a.startZ = a.posZ;
           a.siphonProgress = 0;
-          a.siphonDuration = 0.95 + Math.random() * 0.65;
-        } else if (!activeDir && a.siphonProgress < 0.66) {
+          a.siphonDuration = (1.15 + Math.random() * 0.7) * (0.8 + a.mass * 0.12);
+        } else if (!activeDir && a.siphonProgress < 0.68) {
           a.state = 'returning';
           a.startX = a.posX;
           a.startY = a.posY;
           a.startZ = a.posZ;
           a.returnProgress = 0;
           a.siphonTargetId = null;
+          a.repelVx = 0;
+          a.repelVy = 0;
+          a.repelVz = 0;
         }
 
         if (a.state === 'siphoning') {
@@ -1452,9 +1480,9 @@ export class HubScene implements SceneContract {
           if (!targetInst) {
             a.state = 'orbit';
           } else {
-            a.siphonProgress += dt / Math.max(0.4, a.siphonDuration);
+            a.siphonProgress += safeDt / Math.max(0.5, a.siphonDuration);
             const t = Math.min(1, a.siphonProgress);
-            const ease = Math.pow(t, 1.38);
+            const ease = Math.pow(t, 1.82);
 
             const tx = targetInst.meta.pos[0];
             const ty = targetInst.meta.pos[1];
@@ -1469,24 +1497,27 @@ export class HubScene implements SceneContract {
             const bezY = invT * invT * a.startY + 2 * invT * ease * midY + ease * ease * ty;
             const bezZ = invT * invT * a.startZ + 2 * invT * ease * midZ + ease * ease * tz;
 
-            const vortexAmp = Math.sin(t * Math.PI) * 0.72 * (1 - t * 0.55);
-            const vortexAngle = t * 9.2 * a.siphonSwirlSign + a.yPhase;
+            const vortexAmp = Math.sin(t * Math.PI) * 0.64 * (1 - t * 0.55);
+            const vortexAngle = t * 7.8 * a.siphonSwirlSign + a.yPhase;
             const bx = bezX + Math.cos(vortexAngle) * vortexAmp;
-            const by = bezY + Math.sin(vortexAngle) * vortexAmp * 0.75;
-            const bz = bezZ + Math.sin(vortexAngle * 0.7) * vortexAmp * 0.55;
+            const by = bezY + Math.sin(vortexAngle) * vortexAmp * 0.72;
+            const bz = bezZ + Math.sin(vortexAngle * 0.7) * vortexAmp * 0.52;
 
-            this.computeRayRepelInto(bx, by, bz, 2.0, 0.85 * (1 - t));
-            a.repelX += (this.repelOut.x - a.repelX) * repelDamp;
-            a.repelY += (this.repelOut.y - a.repelY) * repelDamp;
-            a.repelZ += (this.repelOut.z - a.repelZ) * repelDamp;
+            this.computeRayRepelInto(bx, by, bz, 0.74, 0.42 * invMass * (1 - t));
+            a.repelVx += (stiffness * (this.repelOut.x - a.repelX) - damping * a.repelVx) * safeDt;
+            a.repelVy += (stiffness * (this.repelOut.y - a.repelY) - damping * a.repelVy) * safeDt;
+            a.repelVz += (stiffness * (this.repelOut.z - a.repelZ) - damping * a.repelVz) * safeDt;
+            a.repelX += a.repelVx * safeDt;
+            a.repelY += a.repelVy * safeDt;
+            a.repelZ += a.repelVz * safeDt;
 
             curX = bx + a.repelX;
             curY = by + a.repelY;
             curZ = bz + a.repelZ;
 
-            targetHeat = Math.min(1, t * 1.4);
+            targetHeat = Math.min(1, t * 1.45);
             tintColor = targetInst.baseColor;
-            scaleMult = t > 0.8 ? Math.max(0.01, (1 - t) / 0.2) : 1;
+            scaleMult = t > 0.82 ? Math.max(0.01, (1 - t) / 0.18) : 1;
 
             if (a.siphonProgress >= 1) {
               a.state = 'orbit';
@@ -1497,9 +1528,12 @@ export class HubScene implements SceneContract {
               a.repelX = 0;
               a.repelY = 0;
               a.repelZ = 0;
-              a.radius = 2.05 + Math.random() * 3.2;
+              a.repelVx = 0;
+              a.repelVy = 0;
+              a.repelVz = 0;
+              a.radius = 2.08 + Math.random() * 3.3;
               a.angle = Math.random() * Math.PI * 2;
-              a.inclination = (Math.random() - 0.5) * 0.95;
+              a.inclination = (Math.random() - 0.5) * 0.92;
 
               curX = Math.cos(a.angle) * a.radius;
               curY = Math.sin(a.angle + a.yPhase) * a.inclination;
@@ -1513,8 +1547,8 @@ export class HubScene implements SceneContract {
       }
 
       if (a.state === 'returning') {
-        a.angle += dt * a.orbitSpeed * (2.5 / Math.max(1.5, a.radius));
-        a.returnProgress = Math.min(1, a.returnProgress + dt * 1.18);
+        a.angle += safeDt * keplerRate;
+        a.returnProgress = Math.min(1, a.returnProgress + safeDt * (0.95 / Math.sqrt(a.mass)));
         const s = a.returnProgress * a.returnProgress * (3 - 2 * a.returnProgress);
 
         const ox = Math.cos(a.angle) * a.radius;
@@ -1565,7 +1599,7 @@ export class HubScene implements SceneContract {
     const flashAttr = this.infallPoints.geometry.getAttribute('aFlash') as THREE.BufferAttribute;
     const alphaAttr = this.infallPoints.geometry.getAttribute('aAlpha') as THREE.BufferAttribute;
 
-    const targetFallers = Math.max(6, Math.round(this.infallList.length * 0.1));
+    const targetFallers = Math.max(6, Math.round(this.infallList.length * 0.12));
     let fallingCount = 0;
     for (const p of this.infallList) {
       if (p.state === 'falling') fallingCount += 1;
@@ -1583,10 +1617,10 @@ export class HubScene implements SceneContract {
       let allowRepel = true;
 
       if (p.state === 'orbit') {
-        p.angle += dt * p.orbitSpeed * (2.5 / Math.max(1.5, p.radius));
-        p.spawnAlpha = Math.min(1, p.spawnAlpha + dt * 1.2);
+        p.angle += dt * (p.orbitSpeed / Math.pow(Math.max(1.5, p.radius), 1.45));
+        p.spawnAlpha = Math.min(1, p.spawnAlpha + dt * 1.15);
 
-        if (p.spawnAlpha > 0.85 && fallingCount < targetFallers && Math.random() < dt * 0.45) {
+        if (p.spawnAlpha > 0.85 && fallingCount < targetFallers && Math.random() < dt * 0.48) {
           p.state = 'falling';
           fallingCount += 1;
         }
@@ -1595,24 +1629,24 @@ export class HubScene implements SceneContract {
         by = Math.sin(p.angle + p.yPhase) * p.yAmp;
         bz = Math.sin(p.angle) * p.radius;
 
-        colAttr.setXYZ(i, 1.0, 0.8, 0.46);
-        sizeAttr.setX(i, p.baseSize * (0.7 + 0.3 * p.spawnAlpha));
+        colAttr.setXYZ(i, 0.96, 0.52, 0.12);
+        sizeAttr.setX(i, p.baseSize * (0.72 + 0.28 * p.spawnAlpha));
         flashAttr.setX(i, 0);
-        alphaAttr.setX(i, p.spawnAlpha * 0.9);
+        alphaAttr.setX(i, p.spawnAlpha * 0.56);
       } else if (p.state === 'falling') {
-        const pull = 0.82 + (4.5 - Math.min(4.5, p.radius)) * 0.52;
+        const pull = 0.72 + (4.5 - Math.min(4.5, p.radius)) * 0.48;
         p.radius -= dt * pull;
-        p.angle += dt * (p.orbitSpeed * 2.1 + 1.75 / Math.max(0.85, p.radius));
+        p.angle += dt * (p.orbitSpeed * 1.4 + 1.45 / Math.max(0.85, p.radius));
 
         bx = Math.cos(p.angle) * p.radius;
         by = Math.sin(p.angle + p.yPhase) * p.yAmp * Math.min(1, p.radius / 2.8);
         bz = Math.sin(p.angle) * p.radius;
 
         const heat = 1 - Math.max(0, Math.min(1, (p.radius - 1.24) / 2.3));
-        colAttr.setXYZ(i, 1.0 + heat * 0.55, 0.74 + heat * 0.64, 0.38 + heat * 0.84);
-        sizeAttr.setX(i, p.baseSize * (1 + heat * 0.48));
-        flashAttr.setX(i, heat * 0.32);
-        alphaAttr.setX(i, 0.95);
+        colAttr.setXYZ(i, 1.0 + heat * 0.62, 0.52 + heat * 0.74, 0.14 + heat * 0.76);
+        sizeAttr.setX(i, p.baseSize * (1 + heat * 0.75));
+        flashAttr.setX(i, heat * 0.45);
+        alphaAttr.setX(i, 0.64 + heat * 0.34);
 
         if (p.radius <= 1.24) {
           p.state = 'burning';
@@ -1626,42 +1660,42 @@ export class HubScene implements SceneContract {
       } else {
         allowRepel = false;
         p.burnTimer += dt;
-        const flareRatio = Math.min(1, p.burnTimer / 0.36);
+        const flareRatio = Math.min(1, p.burnTimer / 0.38);
         const flashEnvelope = Math.sin(flareRatio * Math.PI);
         const burst = 1 + flareRatio * 0.14;
         bx = p.burnOrigin.x * burst;
         by = p.burnOrigin.y * burst;
         bz = p.burnOrigin.z * burst;
 
-        const glow = 0.55 + 1.8 * flashEnvelope;
-        colAttr.setXYZ(i, glow, glow * 0.94, glow * 0.76);
-        sizeAttr.setX(i, p.baseSize * (1.1 + flashEnvelope * 2.45));
-        flashAttr.setX(i, flashEnvelope * 1.3);
+        const glow = 0.6 + 1.85 * flashEnvelope;
+        colAttr.setXYZ(i, glow, glow * 0.86, glow * 0.48);
+        sizeAttr.setX(i, p.baseSize * (1.25 + flashEnvelope * 3.2));
+        flashAttr.setX(i, flashEnvelope * 1.45);
         alphaAttr.setX(i, Math.max(0, 1 - flareRatio * flareRatio));
 
-        if (p.burnTimer >= 0.36) {
+        if (p.burnTimer >= 0.38) {
           p.state = 'orbit';
           p.burnTimer = 0;
           p.spawnAlpha = 0;
           p.repelX = 0;
           p.repelY = 0;
           p.repelZ = 0;
-          p.radius = 4.6 + Math.random() * 1.75;
+          p.radius = 4.5 + Math.random() * 1.75;
           p.angle = Math.random() * Math.PI * 2;
-          p.yAmp = (Math.random() - 0.5) * 0.9;
+          p.yAmp = (Math.random() - 0.5) * 0.86;
 
           bx = Math.cos(p.angle) * p.radius;
           by = Math.sin(p.angle + p.yPhase) * p.yAmp;
           bz = Math.sin(p.angle) * p.radius;
-          colAttr.setXYZ(i, 1.0, 0.8, 0.46);
-          sizeAttr.setX(i, p.baseSize * 0.7);
+          colAttr.setXYZ(i, 0.96, 0.52, 0.12);
+          sizeAttr.setX(i, p.baseSize * 0.72);
           flashAttr.setX(i, 0);
           alphaAttr.setX(i, 0);
         }
       }
 
       if (allowRepel) {
-        this.computeRayRepelInto(bx, by, bz, 2.35, 1.45);
+        this.computeRayRepelInto(bx, by, bz, 0.84, 0.62);
         p.repelX += (this.repelOut.x - p.repelX) * repelDamp;
         p.repelY += (this.repelOut.y - p.repelY) * repelDamp;
         p.repelZ += (this.repelOut.z - p.repelZ) * repelDamp;
@@ -1702,8 +1736,8 @@ export class HubScene implements SceneContract {
       const fadeOut = Math.pow(1 - Math.min(1, life), 1.45);
 
       posAttr.setXYZ(i, p.dirX * p.radius, p.dirY * p.radius, p.dirZ * p.radius);
-      alphaAttr.setX(i, fadeIn * fadeOut * 0.44);
-      sizeAttr.setX(i, p.baseSize * (1 + life * 0.42));
+      alphaAttr.setX(i, fadeIn * fadeOut * 0.36);
+      sizeAttr.setX(i, p.baseSize * (1 + life * 0.36));
     }
 
     posAttr.needsUpdate = true;
@@ -1840,10 +1874,10 @@ export class HubScene implements SceneContract {
     }
 
     if (this.starMesh) {
-      this.starMesh.rotation.y += dt * 0.13;
+      this.starMesh.rotation.y += dt * 0.11;
     }
     if (this.accretionCloud) {
-      this.accretionCloud.rotation.y += dt * 0.075;
+      this.accretionCloud.rotation.y += dt * 0.055;
     }
     if (this.starfield) {
       this.starfield.rotation.y += dt * 0.004;
