@@ -26,7 +26,8 @@ const ACT_LABELS = [
 ] as const;
 
 const MIN_CINEMATIC_MS = 2900;
-const MAX_WAIT_FOR_3D_MS = 4800;
+const MAX_WAIT_FOR_3D_MS = 4500;
+const CLOSE_ANIMATION_MS = 480;
 
 let reloadIntroConsumed = false;
 
@@ -43,6 +44,11 @@ export function PreloaderOverlay() {
   const location = useLocation();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const sceneReadyRef = useRef<boolean>(!effective.webglEnabled);
+  const introSeenRef = useRef<boolean>(snapshot.preferences.introSeen);
+  const updatePreferencesRef = useRef(updatePreferences);
+
+  introSeenRef.current = snapshot.preferences.introSeen;
+  updatePreferencesRef.current = updatePreferences;
 
   const [dismissed, setDismissed] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -56,7 +62,6 @@ export function PreloaderOverlay() {
     effective.decorativeMotionAllowed &&
     (!snapshot.preferences.introSeen || isReloadVisit);
 
-  // Слушаем реальный сигнал готовности первого кадра 3D-сцены
   useEffect(() => {
     if (!effective.webglEnabled) {
       sceneReadyRef.current = true;
@@ -68,7 +73,15 @@ export function PreloaderOverlay() {
   }, [effective.webglEnabled]);
 
   useEffect(() => {
-    if (!shouldRunIntro || dismissed) return undefined;
+    if (!closing) return undefined;
+    const closeTimerId = window.setTimeout(() => {
+      setDismissed(true);
+    }, CLOSE_ANIMATION_MS);
+    return () => window.clearTimeout(closeTimerId);
+  }, [closing]);
+
+  useEffect(() => {
+    if (!shouldRunIntro || dismissed || closing) return undefined;
 
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d') ?? null;
@@ -95,7 +108,6 @@ export function PreloaderOverlay() {
     const cyInit = height * 0.36;
     const maxRadius = Math.hypot(width, height) * 0.56;
 
-    // 360 частиц с плазменными шлейфами, спирально стягивающихся в протозвезду
     const streaks: StarStreak[] = [];
     for (let i = 0; i < 360; i += 1) {
       const angle = Math.random() * Math.PI * 2;
@@ -115,21 +127,17 @@ export function PreloaderOverlay() {
 
     const startTime = performance.now();
     let rafId = 0;
-    let closeTimeoutId: number | null = null;
     let finished = false;
 
     const triggerFinish = () => {
       if (finished) return;
       finished = true;
       reloadIntroConsumed = true;
-      if (!snapshot.preferences.introSeen) {
-        void updatePreferences({ introSeen: true });
+      if (!introSeenRef.current) {
+        void updatePreferencesRef.current({ introSeen: true });
       }
       setProgress(100);
       setClosing(true);
-      closeTimeoutId = window.setTimeout(() => {
-        setDismissed(true);
-      }, 480);
     };
 
     const drawFrame = (now: number) => {
@@ -137,7 +145,6 @@ export function PreloaderOverlay() {
       const timeP = Math.min(1, elapsed / MIN_CINEMATIC_MS);
       const isEngineReady = sceneReadyRef.current || elapsed >= MAX_WAIT_FOR_3D_MS;
 
-      // Пока движок 3D догружается после 92%, полоса мягко ждёт реальный первый кадр
       const displayP = isEngineReady ? timeP : Math.min(0.92, timeP * 0.92);
       setProgress(Math.round(displayP * 100));
       setActIndex(Math.min(ACT_LABELS.length - 1, Math.floor(displayP * ACT_LABELS.length)));
@@ -146,7 +153,6 @@ export function PreloaderOverlay() {
         ctx.fillStyle = 'rgba(5, 8, 15, 0.24)';
         ctx.fillRect(0, 0, width, height);
 
-        // Звезда расположена в верхней трети экрана — текст снизу всегда идеально читается!
         const cx = width * 0.5;
         const cy = height * 0.36;
 
@@ -175,7 +181,6 @@ export function PreloaderOverlay() {
           item.prevY = y;
         }
 
-        // 5 наклонных спектральных орбит вокруг рождающегося Солнца
         if (timeP > 0.32) {
           const orbitAlpha = Math.min(1, (timeP - 0.32) / 0.25);
           for (let k = 0; k < ELEMENT_COLORS.length; k += 1) {
@@ -195,7 +200,6 @@ export function PreloaderOverlay() {
           }
         }
 
-        // Живое ядро Солнца и мягкая ударная волна
         const coreR = 12 + easeCollapse * 28 + ignition * 36;
         const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, coreR * 2.7);
         grad.addColorStop(0, 'rgba(255, 252, 240, 0.96)');
@@ -235,11 +239,8 @@ export function PreloaderOverlay() {
     return () => {
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
-      if (closeTimeoutId !== null) {
-        window.clearTimeout(closeTimeoutId);
-      }
     };
-  }, [shouldRunIntro, dismissed, snapshot.preferences.introSeen, updatePreferences]);
+  }, [shouldRunIntro, dismissed, closing]);
 
   if ((!shouldRunIntro && !closing) || dismissed) {
     return null;
