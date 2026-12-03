@@ -10,40 +10,83 @@ import type { ScenarioRunState } from '@/core/contracts/scenario';
 import {
   createArchitecturalConcreteTextures,
   createBrushedMetalTextures,
-  createHazardStripeTexture,
+  createDarkWoodTextures,
+  createJournalCoverTexture,
+  createOpenJournalTexture,
   createSoftParticleTexture,
+  createWorksitePlanTexture,
 } from '@/engine/ProceduralTextures';
 import type { ResourceRegistry } from '@/engine/ResourceRegistry';
-import { createLightShaftMaterial } from '@/shaders/safetyShaders';
+
+function createLampBeamConeMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(0xffd28a) },
+      uOpacity: { value: 0.22 },
+    },
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+
+      void main() {
+        vUv = uv;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vNormal = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mvPos.xyz);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+
+      varying vec2 vUv;
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+
+      void main() {
+        // Плавное затухание сверху вниз и мягкие края конуса (без жёстких треугольных граней)
+        float vertical = smoothstep(0.0, 0.55, vUv.y) * (1.0 - smoothstep(0.88, 1.0, vUv.y));
+        float softEdge = pow(abs(dot(normalize(vNormal), normalize(vViewDir))), 1.35);
+        float alpha = vertical * softEdge * uOpacity;
+        gl_FragColor = vec4(uColor, clamp(alpha, 0.0, 0.35));
+      }
+    `,
+  });
+}
 
 export class IndustrialScene implements SceneContract {
   readonly id: SceneId = 'industrial';
   state: SceneLifecycleState = 'UNLOADED';
 
   readonly threeScene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(44, 1, 0.1, 85);
+  readonly camera = new THREE.PerspectiveCamera(40, 1, 0.1, 60);
 
   private readonly registry: ResourceRegistry;
   private readonly rootGroup = new THREE.Group();
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerVec = new THREE.Vector2();
 
-  private barrierGroup: THREE.Group | null = null;
-  private barrierMat: THREE.MeshStandardMaterial | null = null;
-  private barrierBeaconMat: THREE.MeshStandardMaterial | null = null;
+  private lampSpotLight: THREE.SpotLight | null = null;
+  private lampBulbMat: THREE.MeshStandardMaterial | null = null;
+  private planGroup: THREE.Group | null = null;
+  private planMat: THREE.MeshStandardMaterial | null = null;
   private helmetGroup: THREE.Group | null = null;
-  private helmetMat: THREE.MeshStandardMaterial | null = null;
-  private terminalGroup: THREE.Group | null = null;
-  private terminalMat: THREE.MeshStandardMaterial | null = null;
-  private terminalScreenMat: THREE.MeshStandardMaterial | null = null;
-  private scanBeam: THREE.Mesh | null = null;
-  private particles: THREE.Points | null = null;
+  private helmetMat: THREE.MeshPhysicalMaterial | null = null;
+  private tabletGroup: THREE.Group | null = null;
+  private tabletScreenMat: THREE.MeshStandardMaterial | null = null;
+  private dustPoints: THREE.Points | null = null;
   private interactiveRoots: THREE.Object3D[] = [];
 
   private hoveredObjectId: string | null = null;
 
   private readonly cameraState = {
-    baseZ: 8.6,
+    baseZ: 4.15,
     menuPullbackZ: 0,
     entryOffsetZ: 0,
   };
@@ -59,10 +102,10 @@ export class IndustrialScene implements SceneContract {
 
   constructor(registry: ResourceRegistry) {
     this.registry = registry;
-    this.threeScene.background = new THREE.Color(0x131922);
-    this.threeScene.fog = new THREE.FogExp2(0x131922, 0.03);
-    this.camera.position.set(0, 2.5, this.cameraState.baseZ);
-    this.camera.lookAt(0, 1.15, 0);
+    this.threeScene.background = new THREE.Color(0x070a0f);
+    this.threeScene.fog = new THREE.FogExp2(0x070a0f, 0.085);
+    this.camera.position.set(0.15, 2.38, this.cameraState.baseZ);
+    this.camera.lookAt(0, 1.02, -0.1);
   }
 
   setEnvironmentMap(texture: THREE.Texture | null): void {
@@ -80,7 +123,7 @@ export class IndustrialScene implements SceneContract {
 
   setMenuOpen(open: boolean): void {
     gsap.killTweensOf(this.cameraState, 'menuPullbackZ');
-    const targetZ = open ? 2.4 : 0;
+    const targetZ = open ? 1.4 : 0;
     if (this.motionMultiplier > 0) {
       gsap.to(this.cameraState, {
         menuPullbackZ: targetZ,
@@ -135,12 +178,21 @@ export class IndustrialScene implements SceneContract {
 
     const owner = `scene:${this.id}`;
 
-    const concreteTex = this.registry.acquire(
-      'shared:concreteTex',
+    // 1. Текстуры кабинета: тёмное дерево, стена, металл, журналы и схема участка
+    const woodTex = this.registry.acquire(
+      'office:woodTex',
       owner,
       'texture',
       3 * 512 * 512 * 4,
-      () => createArchitecturalConcreteTextures(512, 4, 4),
+      () => createDarkWoodTextures(512),
+      (t) => t.dispose(),
+    );
+    const wallTex = this.registry.acquire(
+      'office:wallTex',
+      owner,
+      'texture',
+      3 * 512 * 512 * 4,
+      () => createArchitecturalConcreteTextures(512, 3, 2),
       (t) => t.dispose(),
     );
     const metalTex = this.registry.acquire(
@@ -151,400 +203,714 @@ export class IndustrialScene implements SceneContract {
       () => createBrushedMetalTextures(256),
       (t) => t.dispose(),
     );
-    const hazardTex = this.registry.acquire(
-      'ind:hazardTex',
+    const openJournalTex = this.registry.acquire(
+      'office:openJournalTex',
       owner,
       'texture',
-      512 * 512 * 4,
-      () => createHazardStripeTexture(512),
+      1024 * 512 * 4,
+      () => createOpenJournalTexture(),
+      (t) => t.dispose(),
+    );
+    const coverIntroTex = this.registry.acquire(
+      'office:coverIntroTex',
+      owner,
+      'texture',
+      512 * 640 * 4,
+      () => createJournalCoverTexture('ВВОДНЫЙ ИНСТРУКТАЖ', 'Журнал регистрации'),
+      (t) => t.dispose(),
+    );
+    const coverSppTex = this.registry.acquire(
+      'office:coverSppTex',
+      owner,
+      'texture',
+      512 * 640 * 4,
+      () => createJournalCoverTexture('НОРМЫ ВЫДАЧИ СИЗ', 'Инструкции и учёт'),
+      (t) => t.dispose(),
+    );
+    const planTex = this.registry.acquire(
+      'office:planTex',
+      owner,
+      'texture',
+      512 * 384 * 4,
+      () => createWorksitePlanTexture(),
       (t) => t.dispose(),
     );
 
-    const ambient = new THREE.HemisphereLight(0xd5e4f7, 0x1a2028, 1.05);
-    const overheadLight = new THREE.DirectionalLight(0xffe6bf, 1.85);
-    overheadLight.position.set(5, 11, 6);
-    const amberAccent = new THREE.PointLight(0xe5a42b, 3.8, 18, 1.4);
-    amberAccent.position.set(0, 3.5, -0.6);
-    this.rootGroup.add(ambient, overheadLight, amberAccent);
+    // 2. Приглушённый свет тёмной комнаты + главный тёплый прожектор настольной лампы
+    const roomAmbient = new THREE.HemisphereLight(0x3a5478, 0x090b10, 0.36);
+    const windowRim = new THREE.DirectionalLight(0x5280b8, 0.42);
+    windowRim.position.set(4.5, 4.2, -3.5);
 
-    // Промышленный наливной бетон
-    const floorGeo = this.registry.acquire(
-      'ind:floorGeo',
-      owner,
-      'geometry',
-      2048,
-      () => new THREE.PlaneGeometry(28, 28),
-      (g) => g.dispose(),
+    this.lampSpotLight = new THREE.SpotLight(0xffcf82, 22, 11, Math.PI * 0.34, 0.62, 1.65);
+    this.lampSpotLight.position.set(-1.35, 2.24, -0.36);
+    this.lampSpotLight.target.position.set(-0.08, 0.96, 0.02);
+    this.lampSpotLight.castShadow = profile.effects.dynamicShadows !== 'none';
+    this.lampSpotLight.shadow.mapSize.set(1024, 1024);
+    this.lampSpotLight.shadow.bias = -0.0004;
+
+    // Мягкий отражённый свет от столешницы вверх на страницы и каску
+    const bounceLight = new THREE.PointLight(0xffb85c, 2.4, 4.5, 1.8);
+    bounceLight.position.set(-0.15, 1.32, 0.15);
+
+    this.rootGroup.add(
+      roomAmbient,
+      windowRim,
+      this.lampSpotLight,
+      this.lampSpotLight.target,
+      bounceLight,
     );
-    const floorMat = this.registry.acquire(
-      'ind:floorPbrMat',
+
+    // 3. Общие PBR-материалы кабинета
+    const woodMat = this.registry.acquire(
+      'office:woodMat',
       owner,
       'material',
       2048,
       () =>
         new THREE.MeshStandardMaterial({
-          map: concreteTex.map,
-          bumpMap: concreteTex.bumpMap,
-          bumpScale: 0.035,
-          roughnessMap: concreteTex.roughnessMap,
-          roughness: 0.58,
-          metalness: 0.22,
-          color: 0x9aa6b5,
-          envMapIntensity: 1.15,
+          map: woodTex.map,
+          bumpMap: woodTex.bumpMap,
+          bumpScale: 0.014,
+          roughnessMap: woodTex.roughnessMap,
+          roughness: 0.44,
+          metalness: 0.08,
+          envMapIntensity: 0.75,
         }),
       (m) => m.dispose(),
     );
-    const floor = new THREE.Mesh(floorGeo, floorMat);
-    floor.rotation.x = -Math.PI / 2;
-    this.rootGroup.add(floor);
-
-    // Стальные фермы цеха и мостовая балка с верхними HDR-светильниками
-    const beamGeo = this.registry.acquire(
-      'ind:beamGeo',
-      owner,
-      'geometry',
-      4096,
-      () => new THREE.BoxGeometry(0.42, 6.8, 0.42),
-      (g) => g.dispose(),
-    );
-    const steelMat = this.registry.acquire(
-      'ind:steelMat',
+    const darkMetalMat = this.registry.acquire(
+      'office:darkMetalMat',
       owner,
       'material',
-      2048,
+      1024,
       () =>
         new THREE.MeshStandardMaterial({
           map: metalTex.map,
-          bumpMap: metalTex.bumpMap,
-          bumpScale: 0.02,
-          roughnessMap: metalTex.roughnessMap,
-          roughness: 0.32,
-          metalness: 0.86,
-          color: 0xc2cedc,
+          color: 0x262f3b,
+          roughness: 0.36,
+          metalness: 0.84,
+        }),
+      (m) => m.dispose(),
+    );
+    const brassMat = this.registry.acquire(
+      'office:brassMat',
+      owner,
+      'material',
+      1024,
+      () =>
+        new THREE.MeshStandardMaterial({
+          color: 0xdca958,
+          roughness: 0.26,
+          metalness: 0.9,
           envMapIntensity: 1.35,
         }),
       (m) => m.dispose(),
     );
-
-    const frameCount = 8;
-    const frames = new THREE.InstancedMesh(beamGeo, steelMat, frameCount);
-    const dummy = new THREE.Object3D();
-    for (let i = 0; i < frameCount; i += 1) {
-      const side = i % 2 === 0 ? -1 : 1;
-      const row = Math.floor(i / 2);
-      dummy.position.set(side * 5.2, 3.4, -4 + row * 3);
-      dummy.updateMatrix();
-      frames.setMatrixAt(i, dummy.matrix);
-    }
-    frames.instanceMatrix.needsUpdate = true;
-    this.rootGroup.add(frames);
-
-    const gantryGeo = this.registry.acquire(
-      'ind:gantryGeo',
-      owner,
-      'geometry',
-      2048,
-      () => new THREE.BoxGeometry(11.2, 0.45, 0.65),
-      (g) => g.dispose(),
-    );
-    const gantry = new THREE.Mesh(gantryGeo, steelMat);
-    gantry.position.set(0, 6.2, -1.2);
-    this.rootGroup.add(gantry);
-
-    // Верхняя линейка промышленного света (HDR для мягкого Bloom)
-    const ceilingLampGeo = this.registry.acquire(
-      'ind:lampGeo',
-      owner,
-      'geometry',
-      1024,
-      () => new THREE.BoxGeometry(6.8, 0.08, 0.16),
-      (g) => g.dispose(),
-    );
-    const ceilingLampMat = this.registry.acquire(
-      'ind:lampMat',
+    const leatherMat = this.registry.acquire(
+      'office:leatherMat',
       owner,
       'material',
       512,
       () =>
         new THREE.MeshStandardMaterial({
-          color: 0xfff3de,
-          emissive: 0xffd79b,
-          emissiveIntensity: 2.2,
-        }),
-      (m) => m.dispose(),
-    );
-    const lamp = new THREE.Mesh(ceilingLampGeo, ceilingLampMat);
-    lamp.position.set(0, 5.9, -1.2);
-    this.rootGroup.add(lamp);
-
-    // Объёмный световой поток
-    const shaftGeo = this.registry.acquire(
-      'ind:shaftGeo',
-      owner,
-      'geometry',
-      1024,
-      () => new THREE.PlaneGeometry(4.8, 9.5),
-      (g) => g.dispose(),
-    );
-    const shaftMat = this.registry.acquire(
-      'ind:shaftMat',
-      owner,
-      'material',
-      512,
-      () => createLightShaftMaterial(0xffd796, 0.12),
-      (m) => m.dispose(),
-    );
-    const shaft = new THREE.Mesh(shaftGeo, shaftMat);
-    shaft.position.set(1.2, 4.2, -3.4);
-    shaft.rotation.set(0.15, -0.2, 0.22);
-    this.rootGroup.add(shaft);
-
-    // Объект 1: Ограждение участка с сигнальной разметкой и HDR-маячком
-    const barrierGeo = this.registry.acquire(
-      'ind:barrierGeo',
-      owner,
-      'geometry',
-      2048,
-      () => new THREE.BoxGeometry(2.55, 0.92, 0.14),
-      (g) => g.dispose(),
-    );
-    const postGeo = this.registry.acquire(
-      'ind:postGeo',
-      owner,
-      'geometry',
-      1024,
-      () => new THREE.CylinderGeometry(0.065, 0.085, 1.18, 16),
-      (g) => g.dispose(),
-    );
-    const beaconGeo = this.registry.acquire(
-      'ind:beaconGeo',
-      owner,
-      'geometry',
-      1024,
-      () => new THREE.CylinderGeometry(0.07, 0.07, 0.14, 16),
-      (g) => g.dispose(),
-    );
-    this.barrierMat = this.registry.acquire(
-      'ind:barrierMat',
-      owner,
-      'material',
-      1024,
-      () =>
-        new THREE.MeshStandardMaterial({
-          map: hazardTex,
-          emissive: 0xd99b26,
-          emissiveIntensity: 0.15,
-          roughness: 0.4,
-          metalness: 0.25,
-        }),
-      (m) => m.dispose(),
-    );
-    this.barrierBeaconMat = this.registry.acquire(
-      'ind:beaconMat',
-      owner,
-      'material',
-      512,
-      () =>
-        new THREE.MeshStandardMaterial({
-          color: 0xffb732,
-          emissive: 0xffa61a,
-          emissiveIntensity: 2.3,
-        }),
-      (m) => m.dispose(),
-    );
-
-    this.barrierGroup = new THREE.Group();
-    this.barrierGroup.userData['scenarioObjectId'] = 'obj-barrier';
-    const barrierPanel = new THREE.Mesh(barrierGeo, this.barrierMat);
-    barrierPanel.position.y = 0.64;
-    const leftPost = new THREE.Mesh(postGeo, steelMat);
-    leftPost.position.set(-1.18, 0.59, 0);
-    const rightPost = new THREE.Mesh(postGeo, steelMat);
-    rightPost.position.set(1.18, 0.59, 0);
-    const beacon = new THREE.Mesh(beaconGeo, this.barrierBeaconMat);
-    beacon.position.set(1.18, 1.25, 0);
-    this.barrierGroup.add(barrierPanel, leftPost, rightPost, beacon);
-    this.barrierGroup.position.set(-2.35, 0, -0.35);
-    this.barrierGroup.rotation.y = 0.52;
-    this.rootGroup.add(this.barrierGroup);
-
-    // Объект 2: Стенд СИЗ со светящимся кольцом-витриной и глянцевой каской
-    const pedestalGeo = this.registry.acquire(
-      'ind:pedestalGeo',
-      owner,
-      'geometry',
-      2048,
-      () => new THREE.CylinderGeometry(0.56, 0.68, 1.0, 32),
-      (g) => g.dispose(),
-    );
-    const pedGlowRingGeo = this.registry.acquire(
-      'ind:pedGlowRingGeo',
-      owner,
-      'geometry',
-      2048,
-      () => new THREE.TorusGeometry(0.57, 0.016, 10, 48),
-      (g) => g.dispose(),
-    );
-    const helmetGeo = this.registry.acquire(
-      'ind:helmetGeo',
-      owner,
-      'geometry',
-      8192,
-      () => new THREE.SphereGeometry(0.37, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.58),
-      (g) => g.dispose(),
-    );
-    const brimGeo = this.registry.acquire(
-      'ind:brimGeo',
-      owner,
-      'geometry',
-      2048,
-      () => new THREE.CylinderGeometry(0.42, 0.44, 0.048, 28),
-      (g) => g.dispose(),
-    );
-    this.helmetMat = this.registry.acquire(
-      'ind:helmetMat',
-      owner,
-      'material',
-      512,
-      () =>
-        new THREE.MeshPhysicalMaterial({
-          color: 0xf4b63d,
-          emissive: 0xd99b26,
-          emissiveIntensity: 0.25,
-          roughness: 0.16,
+          color: 0x161b24,
+          roughness: 0.62,
           metalness: 0.12,
-          clearcoat: 0.9,
-          clearcoatRoughness: 0.12,
+        }),
+      (m) => m.dispose(),
+    );
+    const roomWallMat = this.registry.acquire(
+      'office:roomWallMat',
+      owner,
+      'material',
+      1024,
+      () =>
+        new THREE.MeshStandardMaterial({
+          map: wallTex.map,
+          bumpMap: wallTex.bumpMap,
+          bumpScale: 0.02,
+          roughness: 0.9,
+          metalness: 0.05,
+          color: 0x1e2530,
         }),
       (m) => m.dispose(),
     );
 
-    const pedestal = new THREE.Mesh(pedestalGeo, steelMat);
-    pedestal.position.set(0, 0.5, 0.45);
-    pedestal.userData['scenarioObjectId'] = 'obj-helmet';
-    const pedRing = new THREE.Mesh(pedGlowRingGeo, this.barrierBeaconMat);
-    pedRing.rotation.x = Math.PI / 2;
-    pedRing.position.set(0, 1.005, 0.45);
-    this.rootGroup.add(pedestal, pedRing);
+    // 4. Комната: тёмный пол и задняя стена кабинета
+    const roomFloorGeo = this.registry.acquire(
+      'office:floorGeo',
+      owner,
+      'geometry',
+      1024,
+      () => new THREE.PlaneGeometry(18, 18),
+      (g) => g.dispose(),
+    );
+    const roomFloor = new THREE.Mesh(roomFloorGeo, roomWallMat);
+    roomFloor.rotation.x = -Math.PI / 2;
+    roomFloor.receiveShadow = true;
 
-    this.helmetGroup = new THREE.Group();
-    this.helmetGroup.userData['scenarioObjectId'] = 'obj-helmet';
-    const helmetDome = new THREE.Mesh(helmetGeo, this.helmetMat);
-    const helmetBrim = new THREE.Mesh(brimGeo, this.helmetMat);
-    helmetBrim.position.y = -0.06;
-    this.helmetGroup.add(helmetDome, helmetBrim);
-    this.helmetGroup.position.set(0, 1.18, 0.45);
-    this.rootGroup.add(this.helmetGroup);
+    const backWallGeo = this.registry.acquire(
+      'office:backWallGeo',
+      owner,
+      'geometry',
+      1024,
+      () => new THREE.PlaneGeometry(18, 9),
+      (g) => g.dispose(),
+    );
+    const backWall = new THREE.Mesh(backWallGeo, roomWallMat);
+    backWall.position.set(0, 4.5, -2.6);
+    backWall.receiveShadow = true;
+    this.rootGroup.add(roomFloor, backWall);
 
-    // Объект 3: Терминал связи с руководителем (HDR-экран)
-    const terminalGeo = this.registry.acquire(
-      'ind:terminalGeo',
+    // 5. Рабочий стол специалиста (широкая столешница, мягкий настольный бювар, металлические опоры)
+    const deskTopGeo = this.registry.acquire(
+      'office:deskTopGeo',
       owner,
       'geometry',
       2048,
-      () => new THREE.BoxGeometry(0.82, 1.68, 0.36),
+      () => new THREE.BoxGeometry(4.2, 0.11, 2.05),
       (g) => g.dispose(),
     );
-    const screenGeo = this.registry.acquire(
-      'ind:screenGeo',
-      owner,
-      'geometry',
-      512,
-      () => new THREE.PlaneGeometry(0.62, 0.45),
-      (g) => g.dispose(),
-    );
-    this.terminalMat = this.registry.acquire(
-      'ind:terminalMat',
-      owner,
-      'material',
-      1024,
-      () =>
-        new THREE.MeshStandardMaterial({
-          map: metalTex.map,
-          color: 0x3b4756,
-          emissive: 0x45c486,
-          emissiveIntensity: 0.15,
-          roughness: 0.28,
-          metalness: 0.78,
-        }),
-      (m) => m.dispose(),
-    );
-    this.terminalScreenMat = this.registry.acquire(
-      'ind:screenMat',
-      owner,
-      'material',
-      512,
-      () =>
-        new THREE.MeshStandardMaterial({
-          color: 0x45c486,
-          emissive: 0x45c486,
-          emissiveIntensity: 1.85,
-          roughness: 0.2,
-        }),
-      (m) => m.dispose(),
-    );
+    const deskTop = new THREE.Mesh(deskTopGeo, woodMat);
+    deskTop.position.set(0, 0.92, 0);
+    deskTop.receiveShadow = true;
+    deskTop.castShadow = true;
 
-    this.terminalGroup = new THREE.Group();
-    this.terminalGroup.userData['scenarioObjectId'] = 'obj-supervisor';
-    const terminalBody = new THREE.Mesh(terminalGeo, this.terminalMat);
-    terminalBody.position.y = 0.84;
-    const screen = new THREE.Mesh(screenGeo, this.terminalScreenMat);
-    screen.position.set(0, 1.2, 0.19);
-    this.terminalGroup.add(terminalBody, screen);
-    this.terminalGroup.position.set(2.35, 0, -0.3);
-    this.terminalGroup.rotation.y = -0.38;
-    this.rootGroup.add(this.terminalGroup);
-
-    this.interactiveRoots = [this.barrierGroup, pedestal, this.helmetGroup, this.terminalGroup];
-
-    // Сканирующий лазер контроля рисков (HDR)
-    const scanGeo = this.registry.acquire(
-      'ind:scanGeo',
+    const blotterGeo = this.registry.acquire(
+      'office:blotterGeo',
       owner,
       'geometry',
       1024,
-      () => new THREE.PlaneGeometry(8.6, 0.045),
+      () => new THREE.BoxGeometry(1.75, 0.012, 1.05),
       (g) => g.dispose(),
     );
-    const scanMat = this.registry.acquire(
-      'ind:scanMat',
-      owner,
-      'material',
-      512,
-      () =>
-        new THREE.MeshStandardMaterial({
-          color: 0xffc654,
-          emissive: 0xe8a82b,
-          emissiveIntensity: 2.2,
-          transparent: true,
-          opacity: 0.55,
-          side: THREE.DoubleSide,
-        }),
-      (m) => m.dispose(),
-    );
-    this.scanBeam = new THREE.Mesh(scanGeo, scanMat);
-    this.scanBeam.rotation.x = -Math.PI / 2;
-    this.scanBeam.position.set(0, 0.03, 0);
-    this.rootGroup.add(this.scanBeam);
+    const blotter = new THREE.Mesh(blotterGeo, leatherMat);
+    blotter.position.set(0.05, 0.98, 0.08);
+    blotter.receiveShadow = true;
 
-    this.rebuildParticles(profile);
+    const legGeo = this.registry.acquire(
+      'office:legGeo',
+      owner,
+      'geometry',
+      1024,
+      () => new THREE.BoxGeometry(0.09, 0.88, 1.72),
+      (g) => g.dispose(),
+    );
+    const leftLeg = new THREE.Mesh(legGeo, darkMetalMat);
+    leftLeg.position.set(-1.85, 0.44, 0);
+    const rightLeg = new THREE.Mesh(legGeo, darkMetalMat);
+    rightLeg.position.set(1.85, 0.44, 0);
+
+    this.rootGroup.add(deskTop, blotter, leftLeg, rightLeg);
+
+    // 6. Эргономичное офисное кресло за столом (визуальный силуэт кабинета)
+    this.buildOfficeChair(owner, leatherMat, darkMetalMat);
+
+    // 7. Шарнирная настольная лампа с тёплым плафоном, HDR-лампой и объёмным конусом света
+    this.buildDeskLamp(owner, darkMetalMat, brassMat);
+
+    // 8. Центр внимания под лампой — Раскрытый «Журнал регистрации инструктажей» + стопка журналов + ручка
+    this.buildSafetyJournals(owner, openJournalTex, coverIntroTex, coverSppTex, brassMat, leatherMat);
+
+    // 9. Три интерактивных объекта тренажёра на столе (схема, каска, планшет допуска)
+    this.buildInteractiveDeskObjects(owner, planTex, darkMetalMat, brassMat);
+
+    // 10. Медленные золотые пылинки в луче настольной лампы
+    this.rebuildDustMotes(profile);
+
     this.threeScene.add(this.rootGroup);
     this.state = 'READY';
   }
 
-  private rebuildParticles(profile: QualityProfile): void {
-    const owner = `scene:${this.id}`;
-    if (this.particles) {
-      this.rootGroup.remove(this.particles);
-      this.registry.release('ind:particlesGeo', owner);
-      this.registry.release('ind:particlesMat', owner);
-      this.particles = null;
+  private buildOfficeChair(
+    owner: string,
+    leatherMat: THREE.MeshStandardMaterial,
+    metalMat: THREE.MeshStandardMaterial,
+  ): void {
+    const chair = new THREE.Group();
+    chair.position.set(0.28, 0, -1.18);
+    chair.rotation.y = -0.24;
+
+    const seatGeo = this.registry.acquire(
+      'office:chairSeatGeo',
+      owner,
+      'geometry',
+      2048,
+      () => new THREE.BoxGeometry(0.92, 0.12, 0.86),
+      (g) => g.dispose(),
+    );
+    const backGeo = this.registry.acquire(
+      'office:chairBackGeo',
+      owner,
+      'geometry',
+      2048,
+      () => new THREE.BoxGeometry(0.86, 1.18, 0.11),
+      (g) => g.dispose(),
+    );
+    const stemGeo = this.registry.acquire(
+      'office:chairStemGeo',
+      owner,
+      'geometry',
+      1024,
+      () => new THREE.CylinderGeometry(0.055, 0.065, 0.56, 16),
+      (g) => g.dispose(),
+    );
+    const starLegGeo = this.registry.acquire(
+      'office:chairStarGeo',
+      owner,
+      'geometry',
+      1024,
+      () => new THREE.BoxGeometry(0.75, 0.05, 0.06),
+      (g) => g.dispose(),
+    );
+
+    const seat = new THREE.Mesh(seatGeo, leatherMat);
+    seat.position.y = 0.62;
+    const backrest = new THREE.Mesh(backGeo, leatherMat);
+    backrest.position.set(0, 1.24, -0.38);
+    backrest.rotation.x = -0.09;
+    const stem = new THREE.Mesh(stemGeo, metalMat);
+    stem.position.y = 0.32;
+
+    chair.add(seat, backrest, stem);
+    for (let i = 0; i < 5; i += 1) {
+      const a = (i / 5) * Math.PI * 2;
+      const spoke = new THREE.Mesh(starLegGeo, metalMat);
+      spoke.position.set(Math.cos(a) * 0.25, 0.06, Math.sin(a) * 0.25);
+      spoke.rotation.y = -a;
+      chair.add(spoke);
     }
 
-    const count = Math.round(110 * profile.effects.particleDensity);
+    this.rootGroup.add(chair);
+  }
+
+  private buildDeskLamp(
+    owner: string,
+    metalMat: THREE.MeshStandardMaterial,
+    brassMat: THREE.MeshStandardMaterial,
+  ): void {
+    const lamp = new THREE.Group();
+    lamp.position.set(-1.58, 0.975, -0.52);
+
+    const baseGeo = this.registry.acquire(
+      'office:lampBaseGeo',
+      owner,
+      'geometry',
+      2048,
+      () => new THREE.CylinderGeometry(0.24, 0.27, 0.06, 28),
+      (g) => g.dispose(),
+    );
+    const arm1Geo = this.registry.acquire(
+      'office:lampArm1Geo',
+      owner,
+      'geometry',
+      1024,
+      () => new THREE.CylinderGeometry(0.024, 0.026, 0.92, 12),
+      (g) => g.dispose(),
+    );
+    const arm2Geo = this.registry.acquire(
+      'office:lampArm2Geo',
+      owner,
+      'geometry',
+      1024,
+      () => new THREE.CylinderGeometry(0.02, 0.022, 0.78, 12),
+      (g) => g.dispose(),
+    );
+    const jointGeo = this.registry.acquire(
+      'office:lampJointGeo',
+      owner,
+      'geometry',
+      1024,
+      () => new THREE.SphereGeometry(0.048, 16, 16),
+      (g) => g.dispose(),
+    );
+    const shadeGeo = this.registry.acquire(
+      'office:lampShadeGeo',
+      owner,
+      'geometry',
+      4096,
+      () => new THREE.ConeGeometry(0.32, 0.34, 32, 1, true),
+      (g) => g.dispose(),
+    );
+    const bulbGeo = this.registry.acquire(
+      'office:lampBulbGeo',
+      owner,
+      'geometry',
+      2048,
+      () => new THREE.SphereGeometry(0.085, 20, 16),
+      (g) => g.dispose(),
+    );
+    const beamConeGeo = this.registry.acquire(
+      'office:lampBeamGeo',
+      owner,
+      'geometry',
+      4096,
+      () => new THREE.CylinderGeometry(0.22, 1.32, 1.52, 32, 1, true),
+      (g) => g.dispose(),
+    );
+
+    this.lampBulbMat = this.registry.acquire(
+      'office:lampBulbMat',
+      owner,
+      'material',
+      512,
+      () =>
+        new THREE.MeshStandardMaterial({
+          color: 0xfff5db,
+          emissive: 0xffc970,
+          emissiveIntensity: 3.1,
+          roughness: 0.15,
+        }),
+      (m) => m.dispose(),
+    );
+    const beamMat = this.registry.acquire(
+      'office:lampBeamMat',
+      owner,
+      'material',
+      1024,
+      () => createLampBeamConeMaterial(),
+      (m) => m.dispose(),
+    );
+
+    const base = new THREE.Mesh(baseGeo, metalMat);
+    base.position.y = 0.03;
+
+    const arm1 = new THREE.Mesh(arm1Geo, metalMat);
+    arm1.position.set(-0.08, 0.47, -0.05);
+    arm1.rotation.z = 0.2;
+
+    const elbow = new THREE.Mesh(jointGeo, brassMat);
+    elbow.position.set(-0.17, 0.92, -0.05);
+
+    const arm2 = new THREE.Mesh(arm2Geo, metalMat);
+    arm2.position.set(0.14, 1.18, 0.06);
+    arm2.rotation.z = -0.92;
+    arm2.rotation.y = -0.3;
+
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0.42, 1.32, 0.18);
+    headGroup.rotation.set(0.22, 0.18, 0.42);
+
+    const shade = new THREE.Mesh(shadeGeo, metalMat);
+    const shadeRim = new THREE.Mesh(
+      this.registry.acquire(
+        'office:shadeRimGeo',
+        owner,
+        'geometry',
+        1024,
+        () => new THREE.TorusGeometry(0.32, 0.012, 10, 36),
+        (g) => g.dispose(),
+      ),
+      brassMat,
+    );
+    shadeRim.rotation.x = Math.PI / 2;
+    shadeRim.position.y = -0.17;
+
+    const bulb = new THREE.Mesh(bulbGeo, this.lampBulbMat);
+    bulb.position.y = -0.07;
+
+    const beamCone = new THREE.Mesh(beamConeGeo, beamMat);
+    beamCone.position.y = -0.88;
+
+    headGroup.add(shade, shadeRim, bulb, beamCone);
+    lamp.add(base, arm1, elbow, arm2, headGroup);
+    this.rootGroup.add(lamp);
+  }
+
+  private buildSafetyJournals(
+    owner: string,
+    openJournalTex: THREE.CanvasTexture,
+    coverIntroTex: THREE.CanvasTexture,
+    coverSppTex: THREE.CanvasTexture,
+    brassMat: THREE.MeshStandardMaterial,
+    leatherMat: THREE.MeshStandardMaterial,
+  ): void {
+    // 1. Раскрытый «Журнал регистрации инструктажей» прямо под светом лампы
+    const journalGroup = new THREE.Group();
+    journalGroup.position.set(-0.04, 0.992, 0.06);
+    journalGroup.rotation.y = 0.08;
+
+    const coverBackGeo = this.registry.acquire(
+      'office:openCoverGeo',
+      owner,
+      'geometry',
+      1024,
+      () => new THREE.BoxGeometry(1.18, 0.022, 0.66),
+      (g) => g.dispose(),
+    );
+    const pagesGeo = this.registry.acquire(
+      'office:openPagesGeo',
+      owner,
+      'geometry',
+      1024,
+      () => new THREE.BoxGeometry(1.12, 0.028, 0.62),
+      (g) => g.dispose(),
+    );
+    const pagesMat = this.registry.acquire(
+      'office:openPagesMat',
+      owner,
+      'material',
+      1024,
+      () =>
+        new THREE.MeshStandardMaterial({
+          map: openJournalTex,
+          roughness: 0.78,
+          metalness: 0.02,
+        }),
+      (m) => m.dispose(),
+    );
+    const coverBack = new THREE.Mesh(coverBackGeo, leatherMat);
+    coverBack.castShadow = true;
+    coverBack.receiveShadow = true;
+
+    const pages = new THREE.Mesh(pagesGeo, pagesMat);
+    pages.position.y = 0.02;
+    pages.receiveShadow = true;
+
+    // Красная ленточка-закладка
+    const ribbonGeo = this.registry.acquire(
+      'office:ribbonGeo',
+      owner,
+      'geometry',
+      512,
+      () => new THREE.BoxGeometry(0.022, 0.005, 0.72),
+      (g) => g.dispose(),
+    );
+    const ribbonMat = this.registry.acquire(
+      'office:ribbonMat',
+      owner,
+      'material',
+      256,
+      () => new THREE.MeshStandardMaterial({ color: 0xb8332a, roughness: 0.6 }),
+      (m) => m.dispose(),
+    );
+    const ribbon = new THREE.Mesh(ribbonGeo, ribbonMat);
+    ribbon.position.set(0.01, 0.036, 0.04);
+
+    // Авторучка с латунным клипом, лежащая поверх журнала
+    const penGeo = this.registry.acquire(
+      'office:penGeo',
+      owner,
+      'geometry',
+      1024,
+      () => new THREE.CylinderGeometry(0.012, 0.009, 0.34, 12),
+      (g) => g.dispose(),
+    );
+    const pen = new THREE.Mesh(penGeo, brassMat);
+    pen.rotation.set(Math.PI / 2, 0, -0.58);
+    pen.position.set(0.32, 0.048, 0.14);
+
+    journalGroup.add(coverBack, pages, ribbon, pen);
+    this.rootGroup.add(journalGroup);
+
+    // 2. Стопка закрытых журналов инструктажей слева-сзади на столе
+    const bookGeo = this.registry.acquire(
+      'office:closedBookGeo',
+      owner,
+      'geometry',
+      1024,
+      () => new THREE.BoxGeometry(0.56, 0.06, 0.72),
+      (g) => g.dispose(),
+    );
+    const introMat = this.registry.acquire(
+      'office:introCoverMat',
+      owner,
+      'material',
+      512,
+      () => new THREE.MeshStandardMaterial({ map: coverIntroTex, roughness: 0.64 }),
+      (m) => m.dispose(),
+    );
+    const sppMat = this.registry.acquire(
+      'office:sppCoverMat',
+      owner,
+      'material',
+      512,
+      () => new THREE.MeshStandardMaterial({ map: coverSppTex, roughness: 0.64 }),
+      (m) => m.dispose(),
+    );
+
+    const bookBottom = new THREE.Mesh(bookGeo, sppMat);
+    bookBottom.position.set(-0.96, 1.005, -0.45);
+    bookBottom.rotation.y = 0.24;
+    bookBottom.castShadow = true;
+    bookBottom.receiveShadow = true;
+
+    const bookTop = new THREE.Mesh(bookGeo, introMat);
+    bookTop.position.set(-0.93, 1.066, -0.43);
+    bookTop.rotation.y = 0.12;
+    bookTop.castShadow = true;
+    bookTop.receiveShadow = true;
+
+    this.rootGroup.add(bookBottom, bookTop);
+  }
+
+  private buildInteractiveDeskObjects(
+    owner: string,
+    planTex: THREE.CanvasTexture,
+    metalMat: THREE.MeshStandardMaterial,
+    brassMat: THREE.MeshStandardMaterial,
+  ): void {
+    // 1. Инженерная схема опасных зон участка (obj-barrier)
+    const planGeo = this.registry.acquire(
+      'office:planGeo',
+      owner,
+      'geometry',
+      1024,
+      () => new THREE.BoxGeometry(0.76, 0.012, 0.56),
+      (g) => g.dispose(),
+    );
+    this.planMat = this.registry.acquire(
+      'office:planMat',
+      owner,
+      'material',
+      512,
+      () =>
+        new THREE.MeshStandardMaterial({
+          map: planTex,
+          emissive: 0xd99b26,
+          emissiveIntensity: 0.12,
+          roughness: 0.58,
+        }),
+      (m) => m.dispose(),
+    );
+    this.planGroup = new THREE.Group();
+    this.planGroup.userData['scenarioObjectId'] = 'obj-barrier';
+    const planSheet = new THREE.Mesh(planGeo, this.planMat);
+    planSheet.receiveShadow = true;
+    this.planGroup.add(planSheet);
+    this.planGroup.position.set(-1.12, 0.985, 0.34);
+    this.planGroup.rotation.y = 0.22;
+    this.rootGroup.add(this.planGroup);
+
+    // 2. Глянцевая защитная каска на краю стола (obj-helmet)
+    const helmetDomeGeo = this.registry.acquire(
+      'office:helmetDomeGeo',
+      owner,
+      'geometry',
+      8192,
+      () => new THREE.SphereGeometry(0.28, 32, 20, 0, Math.PI * 2, 0, Math.PI * 0.56),
+      (g) => g.dispose(),
+    );
+    const helmetBrimGeo = this.registry.acquire(
+      'office:helmetBrimGeo',
+      owner,
+      'geometry',
+      2048,
+      () => new THREE.CylinderGeometry(0.31, 0.33, 0.032, 32),
+      (g) => g.dispose(),
+    );
+    const helmetRibGeo = this.registry.acquire(
+      'office:helmetRibGeo',
+      owner,
+      'geometry',
+      1024,
+      () => new THREE.BoxGeometry(0.06, 0.04, 0.44),
+      (g) => g.dispose(),
+    );
+    this.helmetMat = this.registry.acquire(
+      'office:helmetMat',
+      owner,
+      'material',
+      1024,
+      () =>
+        new THREE.MeshPhysicalMaterial({
+          color: 0xf0b234,
+          emissive: 0xd99b26,
+          emissiveIntensity: 0.12,
+          roughness: 0.16,
+          metalness: 0.1,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.1,
+        }),
+      (m) => m.dispose(),
+    );
+
+    this.helmetGroup = new THREE.Group();
+    this.helmetGroup.userData['scenarioObjectId'] = 'obj-helmet';
+    const dome = new THREE.Mesh(helmetDomeGeo, this.helmetMat);
+    dome.castShadow = true;
+    const brim = new THREE.Mesh(helmetBrimGeo, this.helmetMat);
+    brim.position.y = -0.03;
+    const rib = new THREE.Mesh(helmetRibGeo, this.helmetMat);
+    rib.position.y = 0.26;
+    this.helmetGroup.add(dome, brim, rib);
+    this.helmetGroup.position.set(1.24, 1.02, 0.18);
+    this.helmetGroup.rotation.y = -0.62;
+    this.rootGroup.add(this.helmetGroup);
+
+    // 3. Планшет связи с руководителем и наряда-допуска (obj-supervisor)
+    const bodyGeo = this.registry.acquire(
+      'office:tabletBodyGeo',
+      owner,
+      'geometry',
+      1024,
+      () => new THREE.BoxGeometry(0.68, 0.028, 0.46),
+      (g) => g.dispose(),
+    );
+    const screenGeo = this.registry.acquire(
+      'office:tabletScreenGeo',
+      owner,
+      'geometry',
+      512,
+      () => new THREE.PlaneGeometry(0.6, 0.38),
+      (g) => g.dispose(),
+    );
+    this.tabletScreenMat = this.registry.acquire(
+      'office:tabletScreenMat',
+      owner,
+      'material',
+      512,
+      () =>
+        new THREE.MeshStandardMaterial({
+          color: 0x35c989,
+          emissive: 0x35c989,
+          emissiveIntensity: 1.2,
+          roughness: 0.18,
+        }),
+      (m) => m.dispose(),
+    );
+
+    this.tabletGroup = new THREE.Group();
+    this.tabletGroup.userData['scenarioObjectId'] = 'obj-supervisor';
+    const tabletBody = new THREE.Mesh(bodyGeo, metalMat);
+    tabletBody.castShadow = true;
+    const tabletScreen = new THREE.Mesh(screenGeo, this.tabletScreenMat);
+    tabletScreen.rotation.x = -Math.PI / 2;
+    tabletScreen.position.y = 0.016;
+    const stand = new THREE.Mesh(
+      this.registry.acquire(
+        'office:tabletStandGeo',
+        owner,
+        'geometry',
+        512,
+        () => new THREE.BoxGeometry(0.28, 0.06, 0.12),
+        (g) => g.dispose(),
+      ),
+      brassMat,
+    );
+    stand.position.set(0, -0.025, -0.14);
+
+    this.tabletGroup.add(tabletBody, tabletScreen, stand);
+    this.tabletGroup.position.set(0.95, 1.07, -0.45);
+    this.tabletGroup.rotation.set(0.28, -0.42, 0);
+    this.rootGroup.add(this.tabletGroup);
+
+    this.interactiveRoots = [this.planGroup, this.helmetGroup, this.tabletGroup];
+  }
+
+  private rebuildDustMotes(profile: QualityProfile): void {
+    const owner = `scene:${this.id}`;
+    if (this.dustPoints) {
+      this.rootGroup.remove(this.dustPoints);
+      this.registry.release('office:dustGeo', owner);
+      this.registry.release('office:dustMat', owner);
+      this.dustPoints = null;
+    }
+
+    const count = Math.round(90 * Math.max(0.2, profile.effects.particleDensity));
     if (count <= 0) return;
 
-    const particleTex = this.registry.acquire(
+    const tex = this.registry.acquire(
       'shared:softParticleTex',
       owner,
       'texture',
@@ -554,45 +920,45 @@ export class IndustrialScene implements SceneContract {
     );
 
     const geo = this.registry.acquire(
-      'ind:particlesGeo',
+      'office:dustGeo',
       owner,
       'geometry',
       count * 12,
       () => {
-        const buffer = new THREE.BufferGeometry();
-        const positions = new Float32Array(count * 3);
+        const g = new THREE.BufferGeometry();
+        const pos = new Float32Array(count * 3);
         for (let i = 0; i < count; i += 1) {
           const i3 = i * 3;
-          positions[i3] = (Math.random() - 0.5) * 11;
-          positions[i3 + 1] = 0.4 + Math.random() * 5.0;
-          positions[i3 + 2] = (Math.random() - 0.5) * 9;
+          // Пылинки сконцентрированы внутри конуса света над столом
+          pos[i3] = -1.1 + Math.random() * 2.1;
+          pos[i3 + 1] = 1.05 + Math.random() * 1.45;
+          pos[i3 + 2] = -0.65 + Math.random() * 1.3;
         }
-        buffer.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-        return buffer;
+        g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        return g;
       },
       (g) => g.dispose(),
     );
-
     const mat = this.registry.acquire(
-      'ind:particlesMat',
+      'office:dustMat',
       owner,
       'material',
       512,
       () =>
         new THREE.PointsMaterial({
-          map: particleTex,
-          color: 0xffe0a8,
-          size: 0.14,
+          map: tex,
+          color: 0xffe4ad,
+          size: 0.055,
           transparent: true,
-          opacity: 0.48,
+          opacity: 0.55,
           depthWrite: false,
           blending: THREE.AdditiveBlending,
         }),
       (m) => m.dispose(),
     );
 
-    this.particles = new THREE.Points(geo, mat);
-    this.rootGroup.add(this.particles);
+    this.dustPoints = new THREE.Points(geo, mat);
+    this.rootGroup.add(this.dustPoints);
   }
 
   activate(): void {
@@ -600,10 +966,10 @@ export class IndustrialScene implements SceneContract {
       this.state = 'ACTIVE';
       gsap.killTweensOf(this.cameraState, 'entryOffsetZ');
       if (this.motionMultiplier > 0) {
-        this.cameraState.entryOffsetZ = 1.8;
+        this.cameraState.entryOffsetZ = 1.25;
         gsap.to(this.cameraState, {
           entryOffsetZ: 0,
-          duration: 0.85,
+          duration: 0.95,
           ease: 'power3.out',
         });
       } else {
@@ -634,14 +1000,17 @@ export class IndustrialScene implements SceneContract {
 
   applyQuality(profile: QualityProfile): void {
     if (this.state === 'UNLOADED' || this.state === 'DISPOSED') return;
-    this.rebuildParticles(profile);
+    if (this.lampSpotLight) {
+      this.lampSpotLight.castShadow = profile.effects.dynamicShadows !== 'none';
+    }
+    this.rebuildDustMotes(profile);
   }
 
   resize(width: number, height: number, _dpr: number): void {
     const safeHeight = Math.max(1, height);
     this.camera.aspect = width / safeHeight;
-    const portraitOffset = this.camera.aspect < 0.85 ? 2.4 : 0;
-    this.cameraState.baseZ = 8.6 + portraitOffset;
+    const isPortrait = this.camera.aspect < 0.85;
+    this.cameraState.baseZ = isPortrait ? 5.65 : 4.15;
     this.camera.updateProjectionMatrix();
   }
 
@@ -651,68 +1020,61 @@ export class IndustrialScene implements SceneContract {
     const dt = deltaTimeSec * this.motionMultiplier;
     this.elapsedSec += dt;
 
-    if (this.scanBeam) {
-      this.scanBeam.position.z = Math.sin(this.elapsedSec * 0.85) * 2.5;
+    // Живое едва заметное теплое «дыхание» лампы накаливания
+    if (this.lampSpotLight) {
+      this.lampSpotLight.intensity = 22 + Math.sin(this.elapsedSec * 2.1) * 0.65;
     }
 
-    if (this.particles) {
-      this.particles.rotation.y += dt * 0.015;
+    // Медленное парение пылинок в световом луче
+    if (this.dustPoints && dt > 0) {
+      const attr = this.dustPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+      for (let i = 0; i < attr.count; i += 1) {
+        let y = attr.getY(i) + dt * (0.04 + (i % 5) * 0.008);
+        const x = attr.getX(i) + Math.sin(this.elapsedSec * 0.7 + i) * dt * 0.025;
+        if (y > 2.55) y = 1.04;
+        attr.setXY(i, x, y);
+      }
+      attr.needsUpdate = true;
     }
 
     const lerpRate = Math.min(1, deltaTimeSec * 6);
 
-    if (this.helmetGroup && this.helmetMat) {
-      this.helmetGroup.rotation.y += dt * 0.45;
-      this.helmetGroup.position.y = 1.18 + Math.sin(this.elapsedSec * 1.4) * 0.035;
-      const isHovered = this.hoveredObjectId === 'obj-helmet';
-      const targetScale = isHovered ? 1.12 : 1.0;
-      this.helmetGroup.scale.lerp(
-        new THREE.Vector3(targetScale, targetScale, targetScale),
-        lerpRate,
+    if (this.planGroup && this.planMat) {
+      const hovered = this.hoveredObjectId === 'obj-barrier';
+      const targetY = hovered ? 1.03 : 0.985;
+      this.planGroup.position.y += (targetY - this.planGroup.position.y) * lerpRate;
+      this.planMat.emissive.setHex(
+        this.resolved ? 0x45c486 : this.zoneChecked ? 0xf06565 : 0xd99b26,
       );
+      this.planMat.emissiveIntensity = hovered ? 0.52 : 0.14;
+    }
+
+    if (this.helmetGroup && this.helmetMat) {
+      const hovered = this.hoveredObjectId === 'obj-helmet';
+      const targetY = hovered ? 1.09 : 1.02;
+      this.helmetGroup.position.y += (targetY - this.helmetGroup.position.y) * lerpRate;
       this.helmetMat.emissive.setHex(
         this.resolved ? 0x45c486 : this.ppeChecked ? 0xf06565 : 0xd99b26,
       );
-      this.helmetMat.emissiveIntensity = isHovered ? 0.65 : 0.25;
+      this.helmetMat.emissiveIntensity = hovered ? 0.55 : 0.12;
     }
 
-    if (this.barrierGroup && this.barrierMat && this.barrierBeaconMat) {
-      const targetRot = this.resolved ? 0 : 0.52;
-      this.barrierGroup.rotation.y += (targetRot - this.barrierGroup.rotation.y) * lerpRate;
-      const isHovered = this.hoveredObjectId === 'obj-barrier';
-      const targetScale = isHovered ? 1.05 : 1.0;
-      this.barrierGroup.scale.lerp(
-        new THREE.Vector3(targetScale, targetScale, targetScale),
-        lerpRate,
-      );
-      const statusHex = this.resolved ? 0x45c486 : this.zoneChecked ? 0xf06565 : 0xffa61a;
-      this.barrierMat.emissive.setHex(statusHex);
-      this.barrierMat.emissiveIntensity = isHovered ? 0.45 : 0.14;
-      this.barrierBeaconMat.emissive.setHex(statusHex);
-      this.barrierBeaconMat.emissiveIntensity =
-        1.8 + 0.6 * Math.sin(this.elapsedSec * 2.2);
+    if (this.tabletGroup && this.tabletScreenMat) {
+      const hovered = this.hoveredObjectId === 'obj-supervisor';
+      const targetY = hovered ? 1.12 : 1.07;
+      this.tabletGroup.position.y += (targetY - this.tabletGroup.position.y) * lerpRate;
+      this.tabletScreenMat.emissiveIntensity = hovered ? 2.1 : this.resolved ? 1.65 : 1.15;
     }
 
-    if (this.terminalGroup && this.terminalMat && this.terminalScreenMat) {
-      const isHovered = this.hoveredObjectId === 'obj-supervisor';
-      const targetScale = isHovered ? 1.06 : 1.0;
-      this.terminalGroup.scale.lerp(
-        new THREE.Vector3(targetScale, targetScale, targetScale),
-        lerpRate,
-      );
-      this.terminalMat.emissiveIntensity = isHovered ? 0.55 : this.resolved ? 0.42 : 0.15;
-      this.terminalScreenMat.emissiveIntensity = isHovered ? 2.6 : 1.85;
-    }
-
-    const targetX = this.pointerX * 0.55 * this.motionMultiplier;
-    const targetY = 2.5 + this.pointerY * 0.3 * this.motionMultiplier;
+    const targetX = 0.15 + this.pointerX * 0.42 * this.motionMultiplier;
+    const targetY = 2.38 + this.pointerY * 0.22 * this.motionMultiplier;
     const targetZ =
       this.cameraState.baseZ + this.cameraState.menuPullbackZ + this.cameraState.entryOffsetZ;
 
     this.camera.position.x += (targetX - this.camera.position.x) * Math.min(1, deltaTimeSec * 4);
     this.camera.position.y += (targetY - this.camera.position.y) * Math.min(1, deltaTimeSec * 4);
-    this.camera.position.z += (targetZ - this.camera.position.z) * Math.min(1, deltaTimeSec * 5);
-    this.camera.lookAt(0, 1.15, 0);
+    this.camera.position.z += (targetZ - this.camera.position.z) * Math.min(1, deltaTimeSec * 4.5);
+    this.camera.lookAt(0, 1.04, -0.05);
   }
 
   dispose(): void {
@@ -720,16 +1082,15 @@ export class IndustrialScene implements SceneContract {
     gsap.killTweensOf(this.cameraState);
     this.threeScene.remove(this.rootGroup);
     this.registry.releaseOwner(`scene:${this.id}`);
-    this.barrierGroup = null;
-    this.barrierMat = null;
-    this.barrierBeaconMat = null;
+    this.lampSpotLight = null;
+    this.lampBulbMat = null;
+    this.planGroup = null;
+    this.planMat = null;
     this.helmetGroup = null;
     this.helmetMat = null;
-    this.terminalGroup = null;
-    this.terminalMat = null;
-    this.terminalScreenMat = null;
-    this.scanBeam = null;
-    this.particles = null;
+    this.tabletGroup = null;
+    this.tabletScreenMat = null;
+    this.dustPoints = null;
     this.interactiveRoots = [];
     this.hoveredObjectId = null;
     this.state = 'DISPOSED';
