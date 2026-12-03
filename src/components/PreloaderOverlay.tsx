@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
+import { BrandLogo } from '@/components/BrandLogo';
 import { useAppState } from '@/core/state/AppStateContext';
+import { experienceBus } from '@/core/state/experienceBus';
 import '@/styles/preloader.css';
 
-interface StarDustParticle {
+interface StarStreak {
   angle: number;
   radius: number;
+  prevX: number;
+  prevY: number;
   speed: number;
   size: number;
   color: string;
@@ -14,14 +18,15 @@ interface StarDustParticle {
 const ELEMENT_COLORS = ['#f0b23a', '#f46838', '#48b8ff', '#32d4be', '#7c8eff'] as const;
 
 const ACT_LABELS = [
-  'I · КОНЦЕНТРАЦИЯ ЭНЕРГИИ',
-  'II · ЗАРОЖДЕНИЕ ЯДРА',
+  'I · СБОРКА ЗВЁЗДНОЙ ПЫЛИ',
+  'II · ЗАРОЖДЕНИЕ СОЛНЦА ЗНАНИЙ',
   'III · ПЯТЬ НАПРАВЛЕНИЙ БЕЗОПАСНОСТИ',
   'IV · КОД БЕЗОПАСНОСТИ',
-  'V · ОТКРЫТИЕ ПЛАТФОРМЫ',
+  'V · СИНХРОНИЗАЦИЯ ПРОСТРАНСТВА',
 ] as const;
 
-const TOTAL_DURATION_MS = 3200;
+const MIN_CINEMATIC_MS = 2900;
+const MAX_WAIT_FOR_3D_MS = 4800;
 
 let reloadIntroConsumed = false;
 
@@ -37,6 +42,7 @@ export function PreloaderOverlay() {
   const { ready, snapshot, effective, updatePreferences } = useAppState();
   const location = useLocation();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const sceneReadyRef = useRef<boolean>(!effective.webglEnabled);
 
   const [dismissed, setDismissed] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -49,6 +55,17 @@ export function PreloaderOverlay() {
     location.pathname === '/' &&
     effective.decorativeMotionAllowed &&
     (!snapshot.preferences.introSeen || isReloadVisit);
+
+  // Слушаем реальный сигнал готовности первого кадра 3D-сцены
+  useEffect(() => {
+    if (!effective.webglEnabled) {
+      sceneReadyRef.current = true;
+      return undefined;
+    }
+    return experienceBus.on('sceneReady', () => {
+      sceneReadyRef.current = true;
+    });
+  }, [effective.webglEnabled]);
 
   useEffect(() => {
     if (!shouldRunIntro || dismissed) return undefined;
@@ -74,15 +91,24 @@ export function PreloaderOverlay() {
     resize();
     window.addEventListener('resize', resize);
 
-    // 320 частиц звёздной пыли, спирально стягивающихся в зарождающуюся звезду
+    const cxInit = width * 0.5;
+    const cyInit = height * 0.36;
     const maxRadius = Math.hypot(width, height) * 0.56;
-    const particles: StarDustParticle[] = [];
-    for (let i = 0; i < 320; i += 1) {
-      particles.push({
-        angle: Math.random() * Math.PI * 2,
-        radius: 60 + Math.random() * maxRadius,
-        speed: 0.7 + Math.random() * 1.9,
-        size: 1 + Math.random() * 2.2,
+
+    // 360 частиц с плазменными шлейфами, спирально стягивающихся в протозвезду
+    const streaks: StarStreak[] = [];
+    for (let i = 0; i < 360; i += 1) {
+      const angle = Math.random() * Math.PI * 2;
+      const radius = 55 + Math.random() * maxRadius;
+      const x = cxInit + Math.cos(angle) * radius;
+      const y = cyInit + Math.sin(angle) * radius * 0.64;
+      streaks.push({
+        angle,
+        radius,
+        prevX: x,
+        prevY: y,
+        speed: 0.75 + Math.random() * 1.9,
+        size: 1.1 + Math.random() * 2.1,
         color: ELEMENT_COLORS[i % ELEMENT_COLORS.length] ?? '#f0b85c',
       });
     }
@@ -99,6 +125,7 @@ export function PreloaderOverlay() {
       if (!snapshot.preferences.introSeen) {
         void updatePreferences({ introSeen: true });
       }
+      setProgress(100);
       setClosing(true);
       closeTimeoutId = window.setTimeout(() => {
         setDismissed(true);
@@ -107,53 +134,60 @@ export function PreloaderOverlay() {
 
     const drawFrame = (now: number) => {
       const elapsed = now - startTime;
-      const p = Math.min(1, elapsed / TOTAL_DURATION_MS);
+      const timeP = Math.min(1, elapsed / MIN_CINEMATIC_MS);
+      const isEngineReady = sceneReadyRef.current || elapsed >= MAX_WAIT_FOR_3D_MS;
 
-      setProgress(Math.round(p * 100));
-      const nextAct = Math.min(ACT_LABELS.length - 1, Math.floor(p * ACT_LABELS.length));
-      setActIndex(nextAct);
+      // Пока движок 3D догружается после 92%, полоса мягко ждёт реальный первый кадр
+      const displayP = isEngineReady ? timeP : Math.min(0.92, timeP * 0.92);
+      setProgress(Math.round(displayP * 100));
+      setActIndex(Math.min(ACT_LABELS.length - 1, Math.floor(displayP * ACT_LABELS.length)));
 
       if (ctx) {
-        ctx.fillStyle = 'rgba(6, 9, 16, 0.28)';
+        ctx.fillStyle = 'rgba(5, 8, 15, 0.24)';
         ctx.fillRect(0, 0, width, height);
 
+        // Звезда расположена в верхней трети экрана — текст снизу всегда идеально читается!
         const cx = width * 0.5;
-        const cy = height * 0.48;
+        const cy = height * 0.36;
 
-        // Фаза коллапса частиц (0..0.55) и фаза вспышки-раскрытия (0.55..1.0)
-        const collapse = Math.min(1, p / 0.55);
+        const collapse = Math.min(1, timeP / 0.58);
         const easeCollapse = 1 - Math.pow(1 - collapse, 3);
-        const ignition = Math.max(0, (p - 0.42) / 0.58);
+        const ignition = Math.max(0, (timeP - 0.46) / 0.54);
 
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
 
-        for (const item of particles) {
-          item.angle += 0.018 * item.speed * (1 + easeCollapse * 2.2);
-          const currentR = item.radius * (1 - easeCollapse * 0.92) + ignition * item.radius * 0.35;
+        for (const item of streaks) {
+          item.angle += 0.02 * item.speed * (1 + easeCollapse * 2.4);
+          const currentR = item.radius * (1 - easeCollapse * 0.9) + ignition * item.radius * 0.28;
           const x = cx + Math.cos(item.angle) * currentR;
           const y = cy + Math.sin(item.angle) * currentR * 0.62;
 
-          ctx.fillStyle = item.color;
-          ctx.globalAlpha = Math.max(0.15, (1 - ignition * 0.55) * 0.85);
+          ctx.strokeStyle = item.color;
+          ctx.lineWidth = item.size;
+          ctx.globalAlpha = Math.max(0.16, (1 - ignition * 0.45) * 0.78);
           ctx.beginPath();
-          ctx.arc(x, y, item.size * (1 + ignition * 0.4), 0, Math.PI * 2);
-          ctx.fill();
+          ctx.moveTo(item.prevX, item.prevY);
+          ctx.lineTo(x, y);
+          ctx.stroke();
+
+          item.prevX = x;
+          item.prevY = y;
         }
 
-        // 5 тонких спектральных орбит направлений вокруг ядра
-        if (p > 0.36) {
-          const orbitAlpha = Math.min(1, (p - 0.36) / 0.25) * (1 - Math.max(0, (p - 0.86) / 0.14));
+        // 5 наклонных спектральных орбит вокруг рождающегося Солнца
+        if (timeP > 0.32) {
+          const orbitAlpha = Math.min(1, (timeP - 0.32) / 0.25);
           for (let k = 0; k < ELEMENT_COLORS.length; k += 1) {
             const col = ELEMENT_COLORS[k] ?? '#f0b85c';
-            const rx = 68 + k * 24 + ignition * 36;
-            const ry = rx * 0.38;
+            const rx = 58 + k * 21 + ignition * 26;
+            const ry = rx * 0.36;
             ctx.save();
             ctx.translate(cx, cy);
-            ctx.rotate(k * 0.62 + elapsed * 0.0005 * (k % 2 === 0 ? 1 : -1));
+            ctx.rotate(k * 0.62 + elapsed * 0.00055 * (k % 2 === 0 ? 1 : -1));
             ctx.strokeStyle = col;
-            ctx.lineWidth = 1.2;
-            ctx.globalAlpha = orbitAlpha * 0.48;
+            ctx.lineWidth = 1.25;
+            ctx.globalAlpha = orbitAlpha * 0.52;
             ctx.beginPath();
             ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
             ctx.stroke();
@@ -161,25 +195,25 @@ export function PreloaderOverlay() {
           }
         }
 
-        // Рождение звезды в центре + мягкая ударная волна
-        const coreRadius = 10 + easeCollapse * 34 + ignition * 62;
-        const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, coreRadius * 2.6);
-        grad.addColorStop(0, 'rgba(255, 250, 236, 0.95)');
-        grad.addColorStop(0.28, 'rgba(240, 184, 92, 0.68)');
-        grad.addColorStop(0.62, 'rgba(244, 104, 56, 0.2)');
-        grad.addColorStop(1, 'rgba(6, 9, 16, 0)');
+        // Живое ядро Солнца и мягкая ударная волна
+        const coreR = 12 + easeCollapse * 28 + ignition * 36;
+        const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, coreR * 2.7);
+        grad.addColorStop(0, 'rgba(255, 252, 240, 0.96)');
+        grad.addColorStop(0.24, 'rgba(246, 188, 92, 0.72)');
+        grad.addColorStop(0.58, 'rgba(244, 104, 56, 0.22)');
+        grad.addColorStop(1, 'rgba(5, 8, 15, 0)');
 
-        ctx.globalAlpha = 0.92;
+        ctx.globalAlpha = 0.94;
         ctx.fillStyle = grad;
         ctx.beginPath();
-        ctx.arc(cx, cy, coreRadius * 2.6, 0, Math.PI * 2);
+        ctx.arc(cx, cy, coreR * 2.7, 0, Math.PI * 2);
         ctx.fill();
 
         if (ignition > 0.05) {
-          const waveR = ignition * Math.max(width, height) * 0.58;
-          ctx.strokeStyle = 'rgba(255, 224, 166, 0.45)';
-          ctx.lineWidth = 2 * (1 - ignition);
-          ctx.globalAlpha = (1 - ignition) * 0.7;
+          const waveR = ignition * Math.max(width, height) * 0.48;
+          ctx.strokeStyle = 'rgba(255, 224, 166, 0.42)';
+          ctx.lineWidth = Math.max(0.5, 2.2 * (1 - ignition));
+          ctx.globalAlpha = (1 - ignition) * 0.72;
           ctx.beginPath();
           ctx.arc(cx, cy, waveR, 0, Math.PI * 2);
           ctx.stroke();
@@ -188,7 +222,7 @@ export function PreloaderOverlay() {
         ctx.restore();
       }
 
-      if (p >= 1) {
+      if (timeP >= 1 && isEngineReady) {
         triggerFinish();
         return;
       }
@@ -211,7 +245,7 @@ export function PreloaderOverlay() {
     return null;
   }
 
-  const showBranding = progress >= 45;
+  const showBranding = progress >= 35;
 
   return (
     <div
@@ -223,6 +257,13 @@ export function PreloaderOverlay() {
       <canvas ref={canvasRef} className="preloader-canvas" aria-hidden="true" />
 
       <div className="preloader-content">
+        <div
+          className={
+            showBranding ? 'preloader-logo-emblem is-visible' : 'preloader-logo-emblem'
+          }
+        >
+          <BrandLogo size={64} />
+        </div>
         <span className="preloader-act">{ACT_LABELS[actIndex] ?? ACT_LABELS[0]}</span>
         <h2 className={showBranding ? 'preloader-logo is-visible' : 'preloader-logo'}>
           SAFETY UNIVERSE
