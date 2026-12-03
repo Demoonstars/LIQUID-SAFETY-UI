@@ -16,7 +16,7 @@ import {
 import { BrandLogo } from '@/components/BrandLogo';
 import { CustomCursor } from '@/components/CustomCursor';
 import type { SceneId } from '@/core/contracts/engine';
-import type { DirectionId } from '@/core/contracts/learning';
+import type { DirectionId, LessonProgressRecord } from '@/core/contracts/learning';
 import { useAppState } from '@/core/state/AppStateContext';
 import { experienceBus } from '@/core/state/experienceBus';
 import { ALL_DIRECTIONS } from '@/courses/catalog';
@@ -147,6 +147,15 @@ const SCENE_META: Readonly<
   },
 };
 
+function isLessonCompleted(record: LessonProgressRecord): boolean {
+  const raw = record as unknown as Record<string, unknown>;
+  if (typeof raw['completed'] === 'boolean') return raw['completed'];
+  if (typeof raw['isCompleted'] === 'boolean') return raw['isCompleted'];
+  if (typeof raw['status'] === 'string') return raw['status'] === 'completed';
+  if (typeof raw['completedAt'] === 'string') return raw['completedAt'].length > 0;
+  return false;
+}
+
 function resolveSceneForPath(pathname: string): SceneId | null {
   if (pathname === '/') return 'hub';
   if (
@@ -207,7 +216,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   transitionRef.current = transitionState;
 
   const progressSummary = useMemo(() => {
-    const completedLessons = Object.values(snapshot.lessons).filter((l) => l.completed).length;
+    const completedLessons = Object.values(snapshot.lessons).filter(isLessonCompleted).length;
     const passedTests = snapshot.attempts.filter((a) => a.passed).length;
     const masteredDirections = new Set<DirectionId>();
     for (const attempt of snapshot.attempts) {
