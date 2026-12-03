@@ -1019,4 +1019,134 @@ export function createMorphPulseMaterial(colorHex: number): THREE.ShaderMaterial
     fragmentShader: `
       uniform vec3 uColor;
       uniform float uProgress;
-      varying vec2
+      varying vec2 vUv;
+
+      void main() {
+        vec2 p = (vUv - 0.5) * 2.0;
+        float r = length(p);
+        float waveRadius = mix(0.18, 0.96, uProgress);
+        float ring = exp(-pow((r - waveRadius) * 14.0, 2.0));
+        float envelope = sin(clamp(uProgress, 0.0, 1.0) * 3.1415926);
+        vec3 col = mix(uColor, vec3(1.0, 0.98, 0.92), 0.62);
+        float alpha = ring * envelope * 1.15;
+        if (alpha < 0.01) discard;
+        gl_FragColor = vec4(col * 1.65, clamp(alpha, 0.0, 1.0));
+      }
+    `,
+  });
+}
+
+export interface InfallParticleUniforms {
+  [uniform: string]: THREE.IUniform<unknown>;
+  uPixelRatio: THREE.IUniform<number>;
+}
+
+export function createInfallParticleMaterial(): THREE.ShaderMaterial {
+  const uniforms: InfallParticleUniforms = {
+    uPixelRatio: { value: 1.0 },
+  };
+
+  return new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    vertexShader: `
+      attribute float aSize;
+      attribute float aFlash;
+      attribute float aAlpha;
+      attribute vec3 aColor;
+
+      uniform float uPixelRatio;
+
+      varying vec3 vColor;
+      varying float vFlash;
+      varying float vAlpha;
+
+      void main() {
+        vColor = aColor;
+        vFlash = aFlash;
+        vAlpha = aAlpha;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        float dist = max(1.6, -mvPos.z);
+        float maxPt = mix(10.5, 32.0, clamp(aFlash, 0.0, 1.0));
+        gl_PointSize = clamp(aSize * uPixelRatio * (136.0 / dist), 1.3, maxPt);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vColor;
+      varying float vFlash;
+      varying float vAlpha;
+
+      void main() {
+        vec2 p = gl_PointCoord - 0.5;
+        float d = length(p);
+        if (d > 0.5) discard;
+
+        float core = exp(-d * d * 54.0);
+        float ember = exp(-d * d * 16.0) * (0.32 + vFlash * 0.36);
+        float crossFlare =
+          (exp(-abs(p.x) * 32.0) * exp(-abs(p.y) * 5.6) +
+           exp(-abs(p.y) * 32.0) * exp(-abs(p.x) * 5.6)) *
+          vFlash *
+          0.85;
+
+        float intensity = (core + ember + crossFlare) * vAlpha;
+        vec3 emberBase = mix(vec3(0.96, 0.42, 0.08), vColor, 0.55);
+        vec3 flashPeak = vec3(1.52, 1.24, 0.72);
+        vec3 col = mix(emberBase, flashPeak, clamp(core * 0.42 + vFlash * 0.65, 0.0, 1.0));
+        gl_FragColor = vec4(col * (0.92 + vFlash * 0.95), clamp(intensity, 0.0, 1.0));
+      }
+    `,
+  });
+}
+
+export interface SolarWindUniforms {
+  [uniform: string]: THREE.IUniform<unknown>;
+  uPixelRatio: THREE.IUniform<number>;
+  uColor: THREE.IUniform<THREE.Color>;
+}
+
+export function createSolarWindMaterial(accentHex: number): THREE.ShaderMaterial {
+  const uniforms: SolarWindUniforms = {
+    uPixelRatio: { value: 1.0 },
+    uColor: { value: new THREE.Color(accentHex) },
+  };
+
+  return new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    vertexShader: `
+      attribute float aAlpha;
+      attribute float aSize;
+
+      uniform float uPixelRatio;
+
+      varying float vAlpha;
+
+      void main() {
+        vAlpha = aAlpha;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        float dist = max(1.5, -mvPos.z);
+        gl_PointSize = clamp(aSize * uPixelRatio * (128.0 / dist), 1.1, 11.5);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      varying float vAlpha;
+
+      void main() {
+        vec2 p = gl_PointCoord - 0.5;
+        float d = length(p);
+        if (d > 0.5) discard;
+        float soft = exp(-d * d * 24.0);
+        vec3 col = mix(vec3(1.0, 0.58, 0.18), uColor, 0.36);
+        gl_FragColor = vec4(col * 1.12, soft * vAlpha);
+      }
+    `,
+  });
+}
