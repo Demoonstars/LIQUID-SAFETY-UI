@@ -5,13 +5,19 @@ import {
   prepareAssessmentQuestions,
   type QuestionEvaluation,
 } from '@/assessment/assessmentEngine';
-import type { AssessmentAttempt, AssessmentMode, AssessmentQuestion } from '@/core/contracts/learning';
+import type {
+  AssessmentAttempt,
+  AssessmentMode,
+  AssessmentQuestion,
+} from '@/core/contracts/learning';
 import { useAppState } from '@/core/state/AppStateContext';
 import { experienceBus } from '@/core/state/experienceBus';
-import { getAssessmentById, getCourseBySlug } from '@/courses/catalog';
+import { ALL_COURSES, getAssessmentById, getLessonById } from '@/courses/catalog';
 
-function buildInitialAnswers(questions: readonly AssessmentQuestion[]): Record<string, string[]> {
-  const initial: Record<string, string[]> = {};
+function buildInitialSequenceOrders(
+  questions: readonly AssessmentQuestion[],
+): Record<string, string[]> {
+  const orders: Record<string, string[]> = {};
   for (const q of questions) {
     if (q.kind === 'sequence') {
       const ids = q.options.map((o) => o.id);
@@ -19,18 +25,32 @@ function buildInitialAnswers(questions: readonly AssessmentQuestion[]): Record<s
         const last = ids.pop();
         if (last) ids.unshift(last);
       }
-      initial[q.id] = ids;
-    } else {
-      initial[q.id] = [];
+      orders[q.id] = ids;
     }
   }
-  return initial;
+  return orders;
+}
+
+function buildEmptyAnswers(questions: readonly AssessmentQuestion[]): Record<string, string[]> {
+  const empty: Record<string, string[]> = {};
+  for (const q of questions) {
+    empty[q.id] = [];
+  }
+  return empty;
 }
 
 export function AssessmentPage() {
   const { testSlug = '' } = useParams();
   const spec = getAssessmentById(testSlug);
-  const course = getCourseBySlug('workplace-risks-and-ppe');
+  const course = useMemo(
+    () => (spec ? ALL_COURSES.find((c) => c.id === spec.courseId) ?? null : null),
+    [spec],
+  );
+  const firstLesson = useMemo(() => {
+    const firstId = course?.modules[0]?.lessonIds[0];
+    return firstId ? getLessonById(firstId) ?? null : null;
+  }, [course]);
+
   const { recordAssessmentAttempt, effective } = useAppState();
 
   const [mode, setMode] = useState<AssessmentMode>('training');
@@ -47,15 +67,25 @@ export function AssessmentPage() {
     return prepareAssessmentQuestions(spec, seededRng);
   }, [spec, seed]);
 
-  const [answers, setAnswers] = useState<Record<string, string[]>>(() =>
-    buildInitialAnswers(questions),
+  const [sequenceOrders, setSequenceOrders] = useState<Record<string, string[]>>(() =>
+    buildInitialSequenceOrders(questions),
   );
+  const [answers, setAnswers] = useState<Record<string, string[]>>(() =>
+    buildEmptyAnswers(questions),
+  );
+  const [validationMessage, setValidationMessage] = useState<string | null>(null);
   const [resultData, setResultData] = useState<{
     readonly attempt: AssessmentAttempt;
     readonly details: readonly QuestionEvaluation[];
   } | null>(null);
 
-  // По умолчанию приглушаем фоновую музыку в режиме итоговой проверки
+  useEffect(() => {
+    setSequenceOrders(buildInitialSequenceOrders(questions));
+    setAnswers(buildEmptyAnswers(questions));
+    setResultData(null);
+    setValidationMessage(null);
+  }, [questions]);
+
   useEffect(() => {
     const shouldMute = mode === 'exam' && !allowMusicInExam && !resultData;
     experienceBus.emit('examAudioMute', shouldMute);
@@ -75,10 +105,27 @@ export function AssessmentPage() {
     );
   }
 
-  const answeredCount = questions.filter((q) => (answers[q.id]?.length ?? 0) > 0).length;
+  const unansweredIndices = questions
+    .map((q, idx) => ((answers[q.id]?.length ?? 0) === 0 ? idx : -1))
+    .filter((idx) => idx !== -1);
+  const answeredCount = questions.length - unansweredIndices.length;
+
+  const scrollToQuestion = (qId: string) => {
+    const el = document.getElementById(`question-${qId}`);
+    if (!el) return;
+    const headerHeight =
+      document.querySelector('header.app-header')?.getBoundingClientRect().height ?? 76;
+    const top = Math.max(0, el.getBoundingClientRect().top + window.scrollY - headerHeight - 16);
+    window.scrollTo({
+      top,
+      behavior: effective.reducedMotion ? 'auto' : 'smooth',
+    });
+    el.focus({ preventScroll: true });
+  };
 
   const handleSingleChange = (qId: string, optId: string) => {
     setAnswers((prev) => ({ ...prev, [qId]: [optId] }));
+    setValidationMessage(null);
   };
 
   const handleMultipleToggle = (qId: string, optId: string) => {
@@ -90,40 +137,65 @@ export function AssessmentPage() {
         [qId]: exists ? current.filter((id) => id !== optId) : [...current, optId],
       };
     });
+    setValidationMessage(null);
   };
 
   const handleMoveSequence = (qId: string, index: number, delta: -1 | 1) => {
-    setAnswers((prev) => {
-      const list = [...(prev[qId] ?? [])];
-      const nextIndex = index + delta;
-      if (nextIndex < 0 || nextIndex >= list.length) return prev;
-      const cur = list[index];
-      const target = list[nextIndex];
-      if (cur === undefined || target === undefined) return prev;
-      list[index] = target;
-      list[nextIndex] = cur;
-      return { ...prev, [qId]: list };
-    });
+    const currentOrder = sequenceOrders[qId] ?? [];
+    const nextIndex = index + delta;
+    if (nextIndex < 0 || nextIndex >= currentOrder.length) return;
+    const list = [...currentOrder];
+    const cur = list[index];
+    const target = list[nextIndex];
+    if (cur === undefined || target === undefined) return;
+    list[index] = target;
+    list[nextIndex] = cur;
+
+    setSequenceOrders((prev) => ({ ...prev, [qId]: list }));
+    setAnswers((prev) => ({ ...prev, [qId]: list }));
+    setValidationMessage(null);
+  };
+
+  const handleConfirmSequence = (qId: string) => {
+    const currentOrder = sequenceOrders[qId] ?? [];
+    if (currentOrder.length === 0) return;
+    setAnswers((prev) => ({ ...prev, [qId]: [...currentOrder] }));
+    setValidationMessage(null);
+    experienceBus.emit('uiSound', 'click');
   };
 
   const handleSubmit = async () => {
+    if (unansweredIndices.length > 0) {
+      const missingNumbers = unansweredIndices.map((idx) => idx + 1).join(', ');
+      setValidationMessage(
+        answeredCount === 0
+          ? 'Вы ещё не ответили ни на один вопрос. Выберите ответы (и подтвердите порядок в вопросах на последовательность), после чего нажмите проверку.'
+          : `Чтобы завершить проверку и сохранить результат, ответьте на оставшиеся вопросы: № ${missingNumbers}.`,
+      );
+      experienceBus.emit('uiSound', 'warn');
+      const firstMissingQ = questions[unansweredIndices[0] ?? 0];
+      if (firstMissingQ) {
+        scrollToQuestion(firstMissingQ.id);
+      }
+      return;
+    }
+
     const evaluated = evaluateAssessmentAttempt({
       spec,
-      courseVersion: course?.courseVersion ?? '0.1.0-demo',
+      courseVersion: course?.courseVersion ?? spec.assessmentVersion,
       mode,
       answers,
     });
     setResultData(evaluated);
+    setValidationMessage(null);
     experienceBus.emit('uiSound', evaluated.attempt.passed ? 'success' : 'warn');
     await recordAssessmentAttempt(evaluated.attempt);
+    window.scrollTo({ top: 0, behavior: effective.reducedMotion ? 'auto' : 'smooth' });
   };
 
   const handleRestart = (nextMode: AssessmentMode = mode) => {
     setMode(nextMode);
-    setResultData(null);
-    const nextSeed = seed + 1;
-    setSeed(nextSeed);
-    setAnswers(buildInitialAnswers(questions));
+    setSeed((prev) => prev + 1);
   };
 
   const resultAttempt = resultData?.attempt ?? null;
@@ -135,6 +207,13 @@ export function AssessmentPage() {
         .map((d) => questions.find((q) => q.id === d.questionId))
         .filter((q): q is AssessmentQuestion => q !== undefined)
     : [];
+
+  const repeatLink =
+    course && firstLesson
+      ? `/courses/${course.slug}/lessons/${firstLesson.slug}`
+      : course
+        ? `/courses/${course.slug}`
+        : '/directions/occupational-safety';
 
   return (
     <div className="stack-lg">
@@ -197,9 +276,7 @@ export function AssessmentPage() {
         <section className="reading-surface stack-md" role="status" aria-live="polite">
           <div className="header-inner" style={{ padding: 0 }}>
             <div>
-              <span
-                className={resultAttempt.passed ? 'badge badge-ok' : 'badge badge-danger'}
-              >
+              <span className={resultAttempt.passed ? 'badge badge-ok' : 'badge badge-danger'}>
                 {resultAttempt.passed ? 'Проверка пройдена (ознакомительно)' : 'Проверка не пройдена'}
               </span>
               <h2 style={{ margin: '0.5rem 0 0' }}>
@@ -207,7 +284,8 @@ export function AssessmentPage() {
               </h2>
             </div>
             <span className="muted" style={{ fontSize: '0.9rem' }}>
-              Проходной балл: {spec.passingScorePercent}% · Версия теста: {resultAttempt.assessmentVersion}
+              Проходной балл: {spec.passingScorePercent}% · Версия теста:{' '}
+              {resultAttempt.assessmentVersion}
             </span>
           </div>
 
@@ -220,7 +298,12 @@ export function AssessmentPage() {
             </div>
             <div className="metric-box">
               <span className="metric-label">Ошибки</span>
-              <strong className="metric-value" style={{ color: wrongCount > 0 ? 'var(--status-warning)' : 'var(--text-primary)' }}>
+              <strong
+                className="metric-value"
+                style={{
+                  color: wrongCount > 0 ? 'var(--status-warning)' : 'var(--text-primary)',
+                }}
+              >
                 {wrongCount}
               </strong>
             </div>
@@ -259,10 +342,7 @@ export function AssessmentPage() {
                 ))}
               </ul>
               <div>
-                <Link
-                  to="/courses/workplace-risks-and-ppe/lessons/pre-shift-check-and-ppe"
-                  className="btn"
-                >
+                <Link to={repeatLink} className="btn">
                   Повторить материал в уроке
                 </Link>
               </div>
@@ -283,9 +363,18 @@ export function AssessmentPage() {
       <div className="stack-md">
         {questions.map((q, qIndex) => {
           const selected = answers[q.id] ?? [];
+          const displaySequence = sequenceOrders[q.id] ?? [];
+          const sequenceConfirmed = q.kind === 'sequence' && selected.length > 0;
           const evalItem = resultData?.details.find((d) => d.questionId === q.id);
+
           return (
-            <fieldset key={q.id} className="reading-surface stack-md" style={{ margin: 0 }}>
+            <fieldset
+              key={q.id}
+              id={`question-${q.id}`}
+              tabIndex={-1}
+              className="reading-surface stack-md lesson-anchor-target"
+              style={{ margin: 0 }}
+            >
               <legend style={{ fontWeight: 700, padding: '0 0.5rem' }}>
                 Вопрос {qIndex + 1} из {questions.length}
                 {q.isCriticalSafety ? ' · Критический вопрос безопасности' : ''}
@@ -328,7 +417,23 @@ export function AssessmentPage() {
 
               {q.kind === 'sequence' && (
                 <div className="stack-md">
-                  {selected.map((optId, idx) => {
+                  <div className="btn-row" style={{ alignItems: 'center' }}>
+                    <span className={sequenceConfirmed ? 'badge badge-ok' : 'badge badge-warn'}>
+                      {sequenceConfirmed
+                        ? 'Порядок подтверждён'
+                        : 'Переставьте шаги или подтвердите текущий порядок'}
+                    </span>
+                    {!resultAttempt && !sequenceConfirmed && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={() => handleConfirmSequence(q.id)}
+                      >
+                        Подтвердить этот порядок
+                      </button>
+                    )}
+                  </div>
+                  {displaySequence.map((optId, idx) => {
                     const opt = q.options.find((o) => o.id === optId);
                     if (!opt) return null;
                     return (
@@ -349,7 +454,9 @@ export function AssessmentPage() {
                           <button
                             type="button"
                             className="btn btn-ghost"
-                            disabled={Boolean(resultAttempt) || idx === selected.length - 1}
+                            disabled={
+                              Boolean(resultAttempt) || idx === displaySequence.length - 1
+                            }
                             aria-label={`Опустить шаг "${opt.text}" ниже`}
                             onClick={() => handleMoveSequence(q.id, idx, 1)}
                           >
@@ -367,7 +474,9 @@ export function AssessmentPage() {
                   {evalItem && (
                     <strong
                       style={{
-                        color: evalItem.isCorrect ? 'var(--status-success)' : 'var(--status-danger)',
+                        color: evalItem.isCorrect
+                          ? 'var(--status-success)'
+                          : 'var(--status-danger)',
                       }}
                     >
                       {evalItem.isCorrect ? 'Ответ верный' : 'Допущена ошибка'}
@@ -384,10 +493,38 @@ export function AssessmentPage() {
       </div>
 
       {!resultAttempt && (
-        <div className="btn-row" style={{ alignItems: 'center' }}>
-          <button type="button" className="btn btn-primary" onClick={() => void handleSubmit()}>
-            Завершить и проверить ответы ({answeredCount}/{questions.length})
-          </button>
+        <div className="stack-md">
+          {validationMessage && (
+            <div className="notice-banner" role="alert" style={{ marginBottom: 0 }}>
+              <div className="stack-md" style={{ gap: '8px' }}>
+                <strong>{validationMessage}</strong>
+                {unansweredIndices.length > 0 && (
+                  <div className="btn-row">
+                    {unansweredIndices.map((idx) => {
+                      const q = questions[idx];
+                      if (!q) return null;
+                      return (
+                        <button
+                          key={q.id}
+                          type="button"
+                          className="btn btn-ghost"
+                          onClick={() => scrollToQuestion(q.id)}
+                        >
+                          Перейти к вопросу {idx + 1}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="btn-row" style={{ alignItems: 'center' }}>
+            <button type="button" className="btn btn-primary" onClick={() => void handleSubmit()}>
+              Завершить и проверить ответы ({answeredCount}/{questions.length})
+            </button>
+          </div>
         </div>
       )}
     </div>
