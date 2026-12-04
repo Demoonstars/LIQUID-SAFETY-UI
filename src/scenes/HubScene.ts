@@ -284,20 +284,47 @@ function createSculptedRockGeometry(): THREE.BufferGeometry {
 }
 
 function createBipolarJetGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.CylinderGeometry(0.28, 0.28, 3.1, 20, 10, true);
-  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
-  const halfH = 1.55;
+  const hw = 0.72;
+  const hh = 1.9;
 
-  for (let i = 0; i < pos.count; i += 1) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const t = Math.abs(y) / halfH;
-    const flare = 0.16 + Math.pow(t, 1.45) * 0.88;
-    pos.setXYZ(i, x * flare, y, z * flare);
-  }
+  const positions = new Float32Array([
+    -hw, -hh, 0,
+     hw, -hh, 0,
+     hw,  hh, 0,
+    -hw,  hh, 0,
+    0, -hh, -hw,
+    0, -hh,  hw,
+    0,  hh,  hw,
+    0,  hh, -hw,
+  ]);
 
-  geo.computeVertexNormals();
+  const normals = new Float32Array([
+    0, 0, 1,
+    0, 0, 1,
+    0, 0, 1,
+    0, 0, 1,
+    1, 0, 0,
+    1, 0, 0,
+    1, 0, 0,
+    1, 0, 0,
+  ]);
+
+  const uvs = new Float32Array([
+    0, 0,
+    1, 0,
+    1, 1,
+    0, 1,
+    0, 0,
+    1, 0,
+    1, 1,
+    0, 1,
+  ]);
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
   return geo;
 }
 
@@ -560,7 +587,7 @@ export class HubScene implements SceneContract {
       owner,
       'geometry',
       24576,
-      () => new THREE.IcosahedronGeometry(1.41, starDetail),
+      () => new THREE.IcosahedronGeometry(1.29, starDetail),
       (g) => g.dispose(),
     );
     this.chromoMat = this.registry.acquire(
@@ -579,7 +606,7 @@ export class HubScene implements SceneContract {
       owner,
       'geometry',
       2048,
-      () => new THREE.PlaneGeometry(5.8, 5.8),
+      () => new THREE.PlaneGeometry(8.8, 8.8),
       (g) => g.dispose(),
     );
     this.coronaMat = this.registry.acquire(
@@ -725,7 +752,7 @@ export class HubScene implements SceneContract {
       owner,
       'geometry',
       10240,
-      () => new THREE.SphereGeometry(0.42, 26, 26),
+      () => new THREE.SphereGeometry(0.46, 26, 26),
       (g) => g.dispose(),
     );
     const protostarHaloGeo = this.registry.acquire(
@@ -733,7 +760,7 @@ export class HubScene implements SceneContract {
       owner,
       'geometry',
       2048,
-      () => new THREE.PlaneGeometry(3.8, 3.8),
+      () => new THREE.PlaneGeometry(5.4, 5.4),
       (g) => g.dispose(),
     );
     const protostarCocoonGeo = this.registry.acquire(
@@ -741,14 +768,14 @@ export class HubScene implements SceneContract {
       owner,
       'geometry',
       2048,
-      () => new THREE.PlaneGeometry(2.95, 2.95),
+      () => new THREE.PlaneGeometry(3.4, 3.4),
       (g) => g.dispose(),
     );
     const protostarJetGeo = this.registry.acquire(
       'genesis:protostarJetGeo',
       owner,
       'geometry',
-      6144,
+      1024,
       () => createBipolarJetGeometry(),
       (g) => g.dispose(),
     );
@@ -811,7 +838,7 @@ export class HubScene implements SceneContract {
         (m) => m.dispose(),
       );
       const protostarCoreMesh = new THREE.Mesh(protostarCoreGeo, protostarCoreMat);
-      protostarCoreMesh.renderOrder = 1;
+      protostarCoreMesh.renderOrder = 2;
 
       const protostarCocoonMat = this.registry.acquire(
         `genesis:protostarCocoonMat:${idx}`,
@@ -823,7 +850,7 @@ export class HubScene implements SceneContract {
       );
       const protostarCocoonMesh = new THREE.Mesh(protostarCocoonGeo, protostarCocoonMat);
       protostarCocoonMesh.rotation.set(1.22, 0, 0);
-      protostarCocoonMesh.renderOrder = 2;
+      protostarCocoonMesh.renderOrder = 1;
 
       const protostarJetMat = this.registry.acquire(
         `genesis:protostarJetMat:${idx}`,
@@ -834,7 +861,7 @@ export class HubScene implements SceneContract {
         (m) => m.dispose(),
       );
       const protostarJetMesh = new THREE.Mesh(protostarJetGeo, protostarJetMat);
-      protostarJetMesh.renderOrder = 2;
+      protostarJetMesh.renderOrder = 1;
 
       protostarGroup.add(protostarCoreMesh, protostarJetMesh, protostarCocoonMesh);
 
