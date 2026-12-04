@@ -1,21 +1,3 @@
-:root {
-  --world-process: #e05a9e;
-  --glass-header: rgba(6, 10, 19, 0.68);
-  --glass-header-scrolled: rgba(6, 10, 19, 0.78);
-  --glass-dock: rgba(9, 15, 27, 0.62);
-  --glass-bg: rgba(9, 15, 27, 0.7);
-  --glass-bg-hover: rgba(14, 22, 38, 0.78);
-  --glass-bg-subtle: rgba(9, 15, 27, 0.6);
-  --glass-border: rgba(244, 247, 252, 0.16);
-  --glass-sheen: rgba(255, 255, 255, 0.12);
-  --glass-blur: blur(14px) saturate(135%);
-  --glass-blur-soft: blur(10px) saturate(125%);
-}
-
-[data-world='process'] {
-  --world-accent: var(--world-process);
-}
-
 .app-shell {
   position: relative;
   min-height: 100dvh;
@@ -176,7 +158,7 @@
     radial-gradient(
       circle at 50% 48%,
       color-mix(in srgb, var(--transition-accent, var(--accent-primary)) 22%, transparent),
-      rgba(5, 8, 15, 0.9) 68%
+      rgba(5, 8, 15, 0.94) 68%
     );
   backdrop-filter: blur(18px) saturate(140%);
   -webkit-backdrop-filter: blur(18px) saturate(140%);
@@ -199,7 +181,7 @@
   padding: 30px 36px;
   border-radius: var(--radius-lg);
   border: 1px solid color-mix(in srgb, var(--transition-accent, var(--accent-primary)) 55%, rgba(255, 255, 255, 0.2));
-  background: rgba(7, 12, 22, 0.74);
+  background: rgba(7, 12, 22, 0.82);
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
   box-shadow:
@@ -320,7 +302,7 @@
   z-index: 30;
   padding-top: env(safe-area-inset-top, 0px);
   background: var(--glass-header);
-  border-bottom: 1px solid rgba(244, 247, 252, 0.1);
+  border-bottom: 1px solid rgba(244, 247, 252, 0.08);
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
   transition:
@@ -339,24 +321,24 @@
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(240, 184, 92, 0.34) 24%,
-    rgba(244, 247, 252, 0.22) 50%,
-    rgba(72, 184, 255, 0.28) 76%,
+    rgba(240, 184, 92, 0.32) 24%,
+    rgba(244, 247, 252, 0.2) 50%,
+    rgba(72, 184, 255, 0.26) 76%,
     transparent 100%
   );
-  opacity: 0.58;
+  opacity: 0.55;
   pointer-events: none;
   transition: opacity 320ms var(--ease-standard);
 }
 
 .app-header[data-scrolled='true'] {
   background: var(--glass-header-scrolled);
-  border-bottom-color: rgba(244, 247, 252, 0.16);
-  box-shadow: 0 12px 38px rgba(2, 5, 11, 0.42);
+  border-bottom-color: rgba(244, 247, 252, 0.14);
+  box-shadow: 0 12px 38px rgba(2, 5, 11, 0.48);
 }
 
 .app-header[data-scrolled='true']::after {
-  opacity: 0.94;
+  opacity: 0.92;
 }
 
 .header-scroll-rail {
@@ -380,7 +362,7 @@
 
 [data-focus-mode='true'] .app-header,
 [data-high-contrast='true'] .app-header {
-  background: var(--surface-solid, #0b111c);
+  background: var(--glass-header);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   box-shadow: none;
@@ -455,12 +437,11 @@
   -webkit-backdrop-filter: var(--glass-blur-soft);
   box-shadow:
     inset 0 1px 0 var(--glass-sheen),
-    0 10px 28px rgba(2, 5, 11, 0.24);
+    0 10px 28px rgba(2, 5, 11, 0.28);
 }
 
 [data-focus-mode='true'] .header-dock,
 [data-high-contrast='true'] .header-dock {
-  background: var(--surface-elevated, #121b2c);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   box-shadow: none;
@@ -535,7 +516,7 @@
 }
 
 .btn:disabled {
-  opacity: 0.56;
+  opacity: 0.52;
   cursor: not-allowed;
 }
 
@@ -575,8 +556,8 @@
 
 .btn-nav-pill:hover:not(:disabled) {
   transform: none;
-  background: rgba(244, 247, 252, 0.1);
-  border-color: rgba(244, 247, 252, 0.2);
+  background: rgba(244, 247, 252, 0.08);
+  border-color: rgba(244, 247, 252, 0.18);
   box-shadow: none;
 }
 
@@ -668,12 +649,12 @@
   padding: 7px 16px;
   font-size: 0.84rem;
   border-color: rgba(240, 184, 92, 0.5);
-  background: rgba(240, 184, 92, 0.16);
+  background: rgba(240, 184, 92, 0.14);
 }
 
 .btn-menu-trigger:hover:not(:disabled) {
   transform: none;
-  background: rgba(240, 184, 92, 0.26);
+  background: rgba(240, 184, 92, 0.24);
   box-shadow: 0 0 20px rgba(240, 184, 92, 0.24);
 }
 
@@ -779,13 +760,13 @@
   max-width: 100%;
   padding: 7px 16px;
   border-radius: var(--radius-pill);
-  border: 1px solid rgba(240, 184, 92, 0.38);
-  background: rgba(10, 16, 28, 0.62);
+  border: 1px solid rgba(240, 184, 92, 0.36);
+  background: rgba(11, 17, 29, 0.44);
   backdrop-filter: var(--glass-blur-soft);
   -webkit-backdrop-filter: var(--glass-blur-soft);
   box-shadow:
     inset 0 1px 0 rgba(255, 240, 200, 0.16),
-    0 8px 24px rgba(3, 6, 12, 0.28);
+    0 8px 24px rgba(3, 6, 12, 0.32);
   font-family: var(--font-mono);
   font-size: 0.71rem;
   letter-spacing: 0.13em;
@@ -1044,7 +1025,7 @@
   min-height: var(--target-min);
   padding: 7px 10px 7px 18px;
   border-radius: var(--radius-pill);
-  border: 1px solid rgba(244, 247, 252, 0.2);
+  border: 1px solid rgba(244, 247, 252, 0.18);
   background: var(--glass-bg-subtle);
   backdrop-filter: var(--glass-blur-soft);
   -webkit-backdrop-filter: var(--glass-blur-soft);
@@ -1100,7 +1081,7 @@
   height: 30px;
   border-radius: 50%;
   border: 1px solid rgba(240, 184, 92, 0.44);
-  background: radial-gradient(circle at 50% 35%, rgba(240, 184, 92, 0.22), rgba(9, 14, 24, 0.68));
+  background: radial-gradient(circle at 50% 35%, rgba(240, 184, 92, 0.22), rgba(9, 14, 24, 0.72));
   color: var(--accent-primary);
   flex-shrink: 0;
   transition:
@@ -1188,7 +1169,7 @@
     transparent 0%,
     rgba(240, 184, 92, 0.65) 28%,
     rgba(255, 255, 255, 0.4) 50%,
-    rgba(224, 90, 158, 0.55) 72%,
+    rgba(72, 184, 255, 0.55) 72%,
     transparent 100%
   );
   opacity: 0.7;
@@ -1230,7 +1211,7 @@
 
 [data-focus-mode='true'] .section-bar,
 [data-high-contrast='true'] .section-bar {
-  background: var(--surface-solid, #0b111c);
+  background: var(--glass-bg);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   box-shadow: none;
@@ -1250,10 +1231,8 @@
   max-width: 100%;
   padding: 7px 14px;
   border-radius: var(--radius-pill);
-  border: 1px solid rgba(244, 247, 252, 0.2);
-  background: rgba(8, 14, 26, 0.62);
-  backdrop-filter: var(--glass-blur-soft);
-  -webkit-backdrop-filter: var(--glass-blur-soft);
+  border: 1px solid rgba(244, 247, 252, 0.18);
+  background: rgba(8, 14, 26, 0.52);
   font-family: var(--font-mono);
   font-size: 0.74rem;
   color: var(--text-secondary);
@@ -1598,7 +1577,7 @@ input[type='checkbox'].toggle-switch:checked::after {
 
 [data-focus-mode='true'] .panel,
 [data-high-contrast='true'] .panel {
-  background: var(--surface-solid, #0b111c);
+  background: var(--glass-bg);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   box-shadow: none;
@@ -1676,8 +1655,7 @@ input[type='checkbox'].toggle-switch:checked::after {
 [data-focus-mode='true'] .panel-interactive::before,
 [data-focus-mode='true'] .panel-interactive::after,
 [data-high-contrast='true'] .panel-interactive::before,
-[data-high-contrast='true'] .panel-interactive::after,
-[data-coarse-pointer='true'] .panel-interactive::before {
+[data-high-contrast='true'] .panel-interactive::after {
   display: none;
 }
 
@@ -1701,10 +1679,10 @@ input[type='checkbox'].toggle-switch:checked::after {
   font-size: 0.69rem;
   font-weight: 500;
   letter-spacing: 0.04em;
-  background: rgba(7, 12, 22, 0.62);
+  background: rgba(7, 12, 22, 0.56);
   backdrop-filter: var(--glass-blur-soft);
   -webkit-backdrop-filter: var(--glass-blur-soft);
-  border: 1px solid rgba(244, 247, 252, 0.2);
+  border: 1px solid rgba(244, 247, 252, 0.18);
   color: var(--text-secondary);
   transition:
     border-color 260ms var(--ease-standard),
@@ -1748,7 +1726,7 @@ input[type='checkbox'].toggle-switch:checked::after {
 
 .badge-world {
   border-color: color-mix(in srgb, var(--world-accent, var(--accent-primary)) 76%, transparent);
-  background: color-mix(in srgb, var(--world-accent, var(--accent-primary)) 16%, rgba(7, 12, 22, 0.62));
+  background: color-mix(in srgb, var(--world-accent, var(--accent-primary)) 13%, rgba(7, 12, 22, 0.58));
   color: color-mix(in srgb, var(--world-accent, var(--accent-primary)) 86%, #ffffff);
   box-shadow: 0 0 18px color-mix(in srgb, var(--world-accent, var(--accent-primary)) 20%, transparent);
 }
@@ -1869,9 +1847,9 @@ dialog.fullscreen-menu {
   border: none;
   overflow-y: auto;
   overflow-x: hidden;
-  background: rgba(5, 9, 17, 0.78);
-  backdrop-filter: blur(22px) saturate(140%);
-  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  background: rgba(5, 9, 17, 0.88);
+  backdrop-filter: blur(26px) saturate(145%);
+  -webkit-backdrop-filter: blur(26px) saturate(145%);
   color: var(--text-primary);
 }
 
@@ -1892,13 +1870,13 @@ dialog.fullscreen-menu[open] {
 
 [data-focus-mode='true'] dialog.fullscreen-menu,
 [data-high-contrast='true'] dialog.fullscreen-menu {
-  background: var(--surface-solid, #0b111c);
+  background: var(--surface-solid);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
 
 dialog.fullscreen-menu::backdrop {
-  background: rgba(3, 6, 12, 0.76);
+  background: rgba(3, 6, 12, 0.82);
 }
 
 .menu-backdrop-glow {
@@ -1907,7 +1885,7 @@ dialog.fullscreen-menu::backdrop {
   pointer-events: none;
   background:
     radial-gradient(circle at 82% 24%, rgba(240, 184, 92, 0.14), transparent 44%),
-    radial-gradient(circle at 18% 82%, rgba(224, 90, 158, 0.11), transparent 46%);
+    radial-gradient(circle at 18% 82%, rgba(72, 184, 255, 0.11), transparent 46%);
 }
 
 [data-focus-mode='true'] .menu-backdrop-glow,
@@ -1933,7 +1911,7 @@ dialog.fullscreen-menu::backdrop {
 
 .menu-top-bar {
   padding: 0 0 var(--space-3);
-  border-bottom: 1px solid rgba(244, 247, 252, 0.12);
+  border-bottom: 1px solid rgba(244, 247, 252, 0.1);
 }
 
 .btn-menu-close {
@@ -2021,7 +1999,7 @@ dialog.fullscreen-menu[open] .menu-nav li {
 .menu-link:focus-visible,
 .menu-link.is-highlighted {
   color: #ffffff;
-  background: rgba(244, 247, 252, 0.05);
+  background: rgba(244, 247, 252, 0.045);
   border-bottom-color: color-mix(in srgb, var(--menu-accent, var(--accent-primary)) 48%, transparent);
   transform: translateX(8px);
 }
@@ -2085,12 +2063,12 @@ dialog.fullscreen-menu[open] .menu-nav li {
   background:
     radial-gradient(
       circle at 100% 0%,
-      color-mix(in srgb, var(--menu-accent, var(--accent-primary)) 20%, transparent),
-      rgba(10, 17, 30, 0.72) 64%
+      color-mix(in srgb, var(--menu-accent, var(--accent-primary)) 18%, transparent),
+      rgba(10, 17, 30, 0.78) 62%
     );
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 18px 42px rgba(2, 5, 11, 0.36);
+    0 18px 42px rgba(2, 5, 11, 0.42);
   transition: border-color 260ms var(--ease-standard);
 }
 
@@ -2146,8 +2124,8 @@ dialog.fullscreen-menu[open] .menu-nav li {
   gap: 10px;
   padding: 18px 20px;
   border-radius: var(--radius-lg);
-  border: 1px solid rgba(244, 247, 252, 0.14);
-  background: rgba(9, 15, 27, 0.66);
+  border: 1px solid rgba(244, 247, 252, 0.12);
+  background: rgba(9, 15, 27, 0.64);
 }
 
 .menu-panel-kicker {
@@ -2173,8 +2151,8 @@ dialog.fullscreen-menu[open] .menu-nav li {
   min-height: 36px;
   padding: 6px 12px;
   border-radius: var(--radius-md);
-  border: 1px solid rgba(244, 247, 252, 0.1);
-  background: rgba(13, 21, 35, 0.54);
+  border: 1px solid rgba(244, 247, 252, 0.08);
+  background: rgba(13, 21, 35, 0.48);
   color: var(--text-muted);
   text-decoration: none;
   font-size: 0.84rem;
@@ -2239,8 +2217,8 @@ dialog.fullscreen-menu[open] .menu-nav li {
   gap: 4px;
   padding: 12px 14px;
   border-radius: var(--radius-md);
-  border: 1px solid rgba(244, 247, 252, 0.12);
-  background: rgba(9, 15, 27, 0.66);
+  border: 1px solid rgba(244, 247, 252, 0.1);
+  background: rgba(9, 15, 27, 0.64);
 }
 
 .menu-stat-label {
@@ -2265,7 +2243,7 @@ dialog.fullscreen-menu[open] .menu-nav li {
   gap: var(--space-3);
   flex-wrap: wrap;
   padding-top: var(--space-3);
-  border-top: 1px solid rgba(244, 247, 252, 0.12);
+  border-top: 1px solid rgba(244, 247, 252, 0.1);
 }
 
 .option-card {
@@ -2305,10 +2283,10 @@ dialog.fullscreen-menu[open] .menu-nav li {
 .app-footer {
   position: relative;
   z-index: 15;
-  background: rgba(6, 10, 19, 0.68);
+  background: rgba(6, 10, 19, 0.56);
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
-  border-top: 1px solid rgba(244, 247, 252, 0.12);
+  border-top: 1px solid rgba(244, 247, 252, 0.1);
   padding: var(--space-6) 0 max(var(--space-6), env(safe-area-inset-bottom, 0px));
   color: var(--text-secondary);
   font-size: 0.86rem;
@@ -2326,7 +2304,7 @@ dialog.fullscreen-menu[open] .menu-nav li {
     transparent 0%,
     rgba(240, 184, 92, 0.5) 26%,
     rgba(255, 255, 255, 0.28) 50%,
-    rgba(224, 90, 158, 0.42) 74%,
+    rgba(72, 184, 255, 0.42) 74%,
     transparent 100%
   );
   pointer-events: none;
@@ -2392,10 +2370,8 @@ dialog.fullscreen-menu[open] .menu-nav li {
   max-width: 100%;
   padding: 6px 12px;
   border-radius: var(--radius-pill);
-  border: 1px solid rgba(244, 247, 252, 0.18);
-  background: rgba(9, 15, 27, 0.64);
-  backdrop-filter: var(--glass-blur-soft);
-  -webkit-backdrop-filter: var(--glass-blur-soft);
+  border: 1px solid rgba(244, 247, 252, 0.16);
+  background: rgba(9, 15, 27, 0.62);
   font-family: var(--font-mono);
   font-size: 0.68rem;
   letter-spacing: 0.07em;
@@ -2410,7 +2386,7 @@ dialog.fullscreen-menu[open] .menu-nav li {
 
 .telemetry-chip-live {
   border-color: rgba(240, 184, 92, 0.44);
-  background: rgba(240, 184, 92, 0.12);
+  background: rgba(240, 184, 92, 0.1);
   color: #ffe7b3;
   box-shadow: 0 0 20px rgba(240, 184, 92, 0.14);
 }
@@ -2482,8 +2458,8 @@ dialog.fullscreen-menu[open] .menu-nav li {
   min-height: var(--target-min);
   padding: 6px 13px;
   border-radius: var(--radius-pill);
-  border: 1px solid rgba(244, 247, 252, 0.2);
-  background: rgba(10, 16, 28, 0.62);
+  border: 1px solid rgba(244, 247, 252, 0.18);
+  background: rgba(10, 16, 28, 0.56);
   color: var(--text-primary);
   font-family: var(--font-mono);
   font-size: 0.71rem;
@@ -2504,7 +2480,7 @@ dialog.fullscreen-menu[open] .menu-nav li {
 
 [data-focus-mode='true'] .app-footer,
 [data-high-contrast='true'] .app-footer {
-  background: var(--surface-solid, #0b111c);
+  background: var(--surface-solid);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
@@ -2514,38 +2490,38 @@ dialog.fullscreen-menu[open] .menu-nav li {
   display: none;
 }
 
-[data-coarse-pointer='true'] .app-header,
-[data-coarse-pointer='true'] .header-dock,
-[data-coarse-pointer='true'] .panel,
-[data-coarse-pointer='true'] .section-bar,
-[data-coarse-pointer='true'] .section-status-pill,
-[data-coarse-pointer='true'] .route-step,
-[data-coarse-pointer='true'] .btn,
-[data-coarse-pointer='true'] .badge,
-[data-coarse-pointer='true'] .telemetry-chip,
-[data-coarse-pointer='true'] .hero-eyebrow-pill,
-[data-coarse-pointer='true'] .scroll-cue,
-[data-coarse-pointer='true'] .app-footer,
-[data-coarse-pointer='true'] .world-transition-veil,
-[data-coarse-pointer='true'] .world-transition-card,
-[data-coarse-pointer='true'] dialog.fullscreen-menu {
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
+@media (max-width: 1024px) {
+  [data-coarse-pointer='true'] .app-header,
+  [data-coarse-pointer='true'] .header-dock,
+  [data-coarse-pointer='true'] .panel,
+  [data-coarse-pointer='true'] .section-bar,
+  [data-coarse-pointer='true'] .route-step,
+  [data-coarse-pointer='true'] .btn,
+  [data-coarse-pointer='true'] .badge,
+  [data-coarse-pointer='true'] .hero-eyebrow-pill,
+  [data-coarse-pointer='true'] .scroll-cue,
+  [data-coarse-pointer='true'] .app-footer,
+  [data-coarse-pointer='true'] .world-transition-veil,
+  [data-coarse-pointer='true'] .world-transition-card,
+  [data-coarse-pointer='true'] dialog.fullscreen-menu {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
 
-[data-coarse-pointer='true'] .app-header,
-[data-coarse-pointer='true'] .app-footer {
-  background: rgba(6, 10, 19, 0.78);
-}
+  [data-coarse-pointer='true'] .app-header,
+  [data-coarse-pointer='true'] .app-footer {
+    background: rgba(6, 10, 19, 0.68);
+  }
 
-[data-coarse-pointer='true'] .panel,
-[data-coarse-pointer='true'] .section-bar,
-[data-coarse-pointer='true'] .route-step {
-  background: rgba(10, 16, 28, 0.76);
-}
+  [data-coarse-pointer='true'] .panel,
+  [data-coarse-pointer='true'] .section-bar,
+  [data-coarse-pointer='true'] .route-step {
+    background: rgba(10, 16, 28, 0.64);
+  }
 
-[data-coarse-pointer='true'] dialog.fullscreen-menu {
-  background: rgba(5, 9, 17, 0.88);
+  [data-coarse-pointer='true'] .panel-interactive::before {
+    display: none;
+  }
 }
 
 [data-motion='none'] dialog.fullscreen-menu[open],
