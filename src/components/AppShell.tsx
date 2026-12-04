@@ -5,9 +5,10 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type MouseEvent,
   type ReactNode,
 } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigationType } from 'react-router-dom';
 import {
   audioManager,
   type AudioPlaybackStatus,
@@ -168,6 +169,7 @@ function resolveSceneForPath(pathname: string): SceneId | null {
   if (
     pathname.startsWith('/directions/occupational-safety') ||
     pathname.startsWith('/courses/workplace-risks-and-ppe') ||
+    pathname.startsWith('/courses/ot-briefings-and-internship') ||
     pathname.startsWith('/simulators/sim-ot')
   ) {
     return 'industrial';
@@ -210,6 +212,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   const [transitionState, setTransitionState] = useState<TransitionState | null>(null);
 
   const headerRef = useRef<HTMLElement | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const eqBarsRef = useRef<Array<HTMLSpanElement | null>>([null, null, null, null]);
@@ -218,6 +221,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   const hideTimerRef = useRef<number | null>(null);
   const fallbackTimerRef = useRef<number | null>(null);
   const location = useLocation();
+  const navigationType = useNavigationType();
   const prevSceneRef = useRef<SceneId | null>(resolveSceneForPath(location.pathname));
 
   transitionRef.current = transitionState;
@@ -241,6 +245,12 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   useEffect(() => {
     return audioManager.subscribeStatus(setAudioStatus);
   }, []);
+
+  useEffect(() => {
+    if (navigationType !== 'POP') {
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    }
+  }, [location.pathname, navigationType]);
 
   useEffect(() => {
     const bars = eqBarsRef.current;
@@ -390,6 +400,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
     if (
       path.includes('occupational-safety') ||
       path.includes('workplace-risks-and-ppe') ||
+      path.includes('ot-briefings') ||
       path.includes('sim-ot') ||
       path.includes('test-ot')
     ) {
@@ -505,6 +516,20 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
     }
   }, [menuOpen, location.pathname]);
 
+  const handleSkipToMain = (event: MouseEvent<HTMLAnchorElement>) => {
+    event.preventDefault();
+    const mainEl = mainRef.current ?? document.getElementById('main-content');
+    if (!mainEl) return;
+
+    const headerHeight = headerRef.current?.getBoundingClientRect().height ?? 0;
+    const targetTop = Math.max(0, mainEl.getBoundingClientRect().top + window.scrollY - headerHeight - 8);
+    window.scrollTo({
+      top: targetTop,
+      behavior: effective.reducedMotion ? 'auto' : 'smooth',
+    });
+    mainEl.focus({ preventScroll: true });
+  };
+
   const handleCloseMenu = () => {
     setMenuOpen(false);
     triggerRef.current?.focus();
@@ -558,7 +583,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
 
   return (
     <div className="app-shell">
-      <a className="skip-link" href="#main-content">
+      <a className="skip-link" href="#main-content" onClick={handleSkipToMain}>
         Перейти к основному содержанию
       </a>
 
@@ -661,7 +686,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
 
             <Link
               to="/settings"
-              className="btn btn-ghost btn-nav-pill"
+              className="btn btn-ghost btn-nav-pill header-settings-link"
               title="Настройки графики и доступности"
               onMouseEnter={() => experienceBus.emit('uiSound', 'hover')}
             >
@@ -843,7 +868,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
         </div>
       </dialog>
 
-      <main id="main-content" className="app-main" tabIndex={-1}>
+      <main ref={mainRef} id="main-content" className="app-main" tabIndex={-1}>
         <div className="container">
           {storageNotice && (
             <div className="notice-banner no-print" role="status" aria-live="polite">
