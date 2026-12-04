@@ -1,4 +1,10 @@
 import {
+  BRIEFINGS_NORMATIVE_REFERENCES,
+  OT_BRIEFINGS_ASSESSMENT,
+  OT_BRIEFINGS_COURSE,
+  OT_BRIEFINGS_LESSONS,
+} from '../../content/occupational-safety/briefingsData';
+import {
   DIRECTIONS,
   NORMATIVE_REFERENCES,
   OT_DEMO_ASSESSMENT,
@@ -29,16 +35,24 @@ const INDUSTRIAL_SAFETY_DIRECTION: Direction = {
   isEnabled: false,
 };
 
+const ALL_NORMATIVE_REFERENCES: Readonly<Record<string, NormativeReference>> = {
+  ...NORMATIVE_REFERENCES,
+  ...BRIEFINGS_NORMATIVE_REFERENCES,
+};
+
 export const ALL_DIRECTIONS: readonly Direction[] = DIRECTIONS.some(
   (d) => d.id === 'industrial-safety',
 )
   ? DIRECTIONS
   : [...DIRECTIONS, INDUSTRIAL_SAFETY_DIRECTION];
 
-export const ALL_COURSES: readonly Course[] = [OT_DEMO_COURSE];
-export const ALL_LESSONS: readonly Lesson[] = [OT_DEMO_LESSON];
+export const ALL_COURSES: readonly Course[] = [OT_DEMO_COURSE, OT_BRIEFINGS_COURSE];
+export const ALL_LESSONS: readonly Lesson[] = [OT_DEMO_LESSON, ...OT_BRIEFINGS_LESSONS];
 export const ALL_SCENARIOS: readonly ScenarioSpec[] = [OT_DEMO_SCENARIO];
-export const ALL_ASSESSMENTS: readonly AssessmentSpec[] = [OT_DEMO_ASSESSMENT];
+export const ALL_ASSESSMENTS: readonly AssessmentSpec[] = [
+  OT_DEMO_ASSESSMENT,
+  OT_BRIEFINGS_ASSESSMENT,
+];
 
 export function getDirectionBySlug(slug: string): Direction | undefined {
   return ALL_DIRECTIONS.find((d) => d.slug === slug);
@@ -80,6 +94,6 @@ export function getAssessmentById(id: string): AssessmentSpec | undefined {
 
 export function getNormativeRefs(ids: readonly string[]): readonly NormativeReference[] {
   return ids
-    .map((id) => NORMATIVE_REFERENCES[id])
+    .map((id) => ALL_NORMATIVE_REFERENCES[id])
     .filter((ref): ref is NormativeReference => ref !== undefined);
 }
