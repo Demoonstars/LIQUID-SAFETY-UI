@@ -22,6 +22,23 @@ import {
 } from '@/engine/ProceduralTextures';
 import type { ResourceRegistry } from '@/engine/ResourceRegistry';
 
+interface DustMote {
+  baseX: number;
+  baseY: number;
+  baseZ: number;
+  driftOffsetY: number;
+  driftSpeedY: number;
+  ampX: number;
+  ampY: number;
+  ampZ: number;
+  freqX: number;
+  freqY: number;
+  freqZ: number;
+  phaseX: number;
+  phaseY: number;
+  phaseZ: number;
+}
+
 function createRoundedRectShape(width: number, height: number, radius: number): THREE.Shape {
   const hw = width * 0.5;
   const hh = height * 0.5;
@@ -315,6 +332,7 @@ function createDirectionalBulbMaterial(): THREE.ShaderMaterial {
       uColor: { value: new THREE.Color(0xffe6b0) },
       uWarmCore: { value: new THREE.Color(0xd68c32) },
       uLampDownWorld: { value: new THREE.Vector3(0, -1, 0) },
+      uSurge: { value: 0.0 },
     },
     vertexShader: `
       varying vec3 vWorldPos;
@@ -331,6 +349,7 @@ function createDirectionalBulbMaterial(): THREE.ShaderMaterial {
       uniform vec3 uColor;
       uniform vec3 uWarmCore;
       uniform vec3 uLampDownWorld;
+      uniform float uSurge;
 
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
@@ -341,8 +360,9 @@ function createDirectionalBulbMaterial(): THREE.ShaderMaterial {
         float directGlow = smoothstep(0.34, 0.86, facingCamera);
         float ndv = max(dot(normalize(vWorldNormal), viewDir), 0.0);
 
-        vec3 baseMat = uWarmCore * (0.22 + 0.16 * ndv);
-        vec3 litGlow = mix(uWarmCore, uColor, pow(ndv, 0.7)) * (directGlow * 1.35);
+        float surgeBoost = 1.0 + uSurge * 0.28;
+        vec3 baseMat = uWarmCore * (0.22 + 0.16 * ndv) * surgeBoost;
+        vec3 litGlow = mix(uWarmCore, uColor, pow(ndv, 0.7)) * (directGlow * 1.35 * surgeBoost);
         gl_FragColor = vec4(baseMat + litGlow, 1.0);
       }
     `,
@@ -357,20 +377,27 @@ function createSpotlightDustMaterial(
   return new THREE.ShaderMaterial({
     uniforms: {
       uMap: { value: softTex },
-      uColor: { value: new THREE.Color(0xffdfa2) },
+      uColor: { value: new THREE.Color(0xffe6b8) },
       uSpotOrigin: { value: spotOrigin.clone() },
       uSpotDir: { value: spotDir.clone().normalize() },
       uPixelRatio: { value: 1.0 },
+      uTime: { value: 0.0 },
+      uSurge: { value: 0.0 },
     },
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     vertexShader: `
+      attribute float aSize;
+      attribute float aPhase;
+
       uniform vec3 uSpotOrigin;
       uniform vec3 uSpotDir;
       uniform float uPixelRatio;
+      uniform float uTime;
+      uniform float uSurge;
 
-      varying float vConeAlpha;
+      varying float vAlpha;
 
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
@@ -379,13 +406,19 @@ function createSpotlightDustMaterial(
         vec3 dir = toP / max(0.001, dist);
         float cosAng = dot(dir, normalize(uSpotDir));
 
-        float coneMask = smoothstep(0.56, 0.90, cosAng);
-        float distFade = smoothstep(0.18, 0.48, dist) * (1.0 - smoothstep(1.35, 2.35, dist));
-        vConeAlpha = coneMask * distFade * 0.42;
+        float coneMask = smoothstep(0.66, 0.93, cosAng);
+        float distFade = smoothstep(0.16, 0.44, dist) * (1.0 - smoothstep(1.22, 2.05, dist));
+        float deskFade = smoothstep(0.99, 1.08, wp.y);
+
+        float twinkleA = sin(uTime * 1.15 + aPhase) * 0.5 + 0.5;
+        float twinkleB = cos(uTime * 2.35 - aPhase * 1.7) * 0.5 + 0.5;
+        float glint = 0.28 + 0.72 * (twinkleA * 0.65 + twinkleB * 0.35);
+
+        vAlpha = coneMask * distFade * deskFade * glint * (0.44 + uSurge * 0.24);
 
         vec4 mvPos = viewMatrix * wp;
         float camDist = max(1.0, -mvPos.z);
-        gl_PointSize = clamp(12.5 * uPixelRatio / camDist, 1.6, 8.5);
+        gl_PointSize = clamp(aSize * uPixelRatio / camDist, 1.0, 3.6);
         gl_Position = projectionMatrix * mvPos;
       }
     `,
@@ -393,14 +426,111 @@ function createSpotlightDustMaterial(
       uniform sampler2D uMap;
       uniform vec3 uColor;
 
-      varying float vConeAlpha;
+      varying float vAlpha;
 
       void main() {
-        if (vConeAlpha < 0.004) discard;
+        if (vAlpha < 0.005) discard;
+        vec2 p = gl_PointCoord - 0.5;
+        float d = length(p);
+        if (d >= 0.48) discard;
         vec4 tex = texture2D(uMap, gl_PointCoord);
-        float alpha = tex.a * vConeAlpha;
-        if (alpha < 0.004) discard;
-        gl_FragColor = vec4(uColor, alpha);
+        float speck = exp(-d * d * 24.0) * smoothstep(0.48, 0.08, d);
+        float alpha = (speck * 0.75 + tex.a * 0.25) * vAlpha;
+        if (alpha < 0.005) discard;
+        gl_FragColor = vec4(uColor, clamp(alpha, 0.0, 0.72));
+      }
+    `,
+  });
+}
+
+function createTabletScreenEqMaterial(initialTex: THREE.Texture): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uMap: { value: initialTex },
+      uTime: { value: 0.0 },
+      uBrightness: { value: 0.84 },
+      uAccent: { value: new THREE.Color(0xf0b85c) },
+      uEqEnergy: { value: 0.85 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+
+      void main() {
+        vUv = uv;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vNormal = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mvPos.xyz);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D uMap;
+      uniform float uTime;
+      uniform float uBrightness;
+      uniform vec3 uAccent;
+      uniform float uEqEnergy;
+
+      varying vec2 vUv;
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+
+      void main() {
+        vec4 baseTex = texture2D(uMap, vUv);
+        vec3 col = baseTex.rgb * uBrightness;
+
+        vec2 eqMin = vec2(0.605, 0.020);
+        vec2 eqMax = vec2(0.845, 0.086);
+
+        if (vUv.x >= eqMin.x && vUv.x <= eqMax.x && vUv.y >= eqMin.y && vUv.y <= eqMax.y) {
+          vec2 local = (vUv - eqMin) / (eqMax - eqMin);
+          col = mix(col, vec3(0.025, 0.055, 0.085), 0.78);
+
+          float borderX = step(local.x, 0.015) + step(0.985, local.x);
+          float borderY = step(local.y, 0.06) + step(0.94, local.y);
+          float frame = clamp(borderX + borderY, 0.0, 1.0);
+          col += uAccent * frame * 0.22;
+
+          vec2 inner = (local - vec2(0.04, 0.14)) / vec2(0.92, 0.72);
+          if (inner.x >= 0.0 && inner.x <= 1.0 && inner.y >= 0.0 && inner.y <= 1.0) {
+            float barCount = 12.0;
+            float barPos = inner.x * barCount;
+            float barIdx = floor(barPos);
+            float cellX = fract(barPos);
+
+            float inBarX = smoothstep(0.14, 0.24, cellX) * (1.0 - smoothstep(0.76, 0.86, cellX));
+
+            float seed = barIdx * 1.37 + 0.5;
+            float w1 = sin(uTime * (2.6 + mod(barIdx, 4.0) * 0.65) + seed * 2.1) * 0.5 + 0.5;
+            float w2 = cos(uTime * (4.3 - mod(barIdx, 3.0) * 0.55) - seed * 1.4) * 0.5 + 0.5;
+            float w3 = sin(uTime * 1.25 + barIdx * 0.55) * 0.5 + 0.5;
+            float bell = 0.65 + 0.35 * sin((barIdx + 0.5) / barCount * 3.1415926);
+
+            float level = clamp((0.16 + (w1 * 0.48 + w2 * 0.34 + w3 * 0.18) * 0.82 * uEqEnergy) * bell, 0.12, 0.96);
+            float peak = min(0.98, level + 0.10 + 0.04 * sin(uTime * 3.1 + seed));
+
+            float segCount = 6.0;
+            float segY = fract(inner.y * segCount);
+            float segGap = smoothstep(0.08, 0.18, segY) * (1.0 - smoothstep(0.84, 0.94, segY));
+
+            float barFill = step(inner.y, level) * inBarX * segGap;
+            float peakCap =
+              smoothstep(peak - 0.09, peak - 0.02, inner.y) *
+              (1.0 - smoothstep(peak + 0.02, peak + 0.09, inner.y)) *
+              inBarX;
+
+            vec3 barCol = mix(uAccent * 0.95, vec3(1.0, 0.96, 0.86), pow(inner.y, 1.25) * 0.68);
+            col += barCol * barFill * (1.28 + uEqEnergy * 0.25);
+            col += vec3(1.0, 0.98, 0.92) * peakCap * 1.1;
+          }
+        }
+
+        float ndv = max(dot(normalize(vNormal), normalize(vViewDir)), 0.0);
+        float glassSheen = pow(1.0 - ndv, 3.4) * 0.12;
+        col += vec3(0.45, 0.62, 0.78) * glassSheen;
+
+        gl_FragColor = vec4(col, 1.0);
       }
     `,
   });
@@ -425,7 +555,9 @@ export class IndustrialScene implements SceneContract {
 
   private lampSpotLight: THREE.SpotLight | null = null;
   private lampShadeGlowLight: THREE.PointLight | null = null;
+  private deskBounceLight: THREE.PointLight | null = null;
   private tabletGlowLight: THREE.PointLight | null = null;
+  private shadeInnerMat: THREE.MeshStandardMaterial | null = null;
   private lampHeadGroup: THREE.Group | null = null;
   private lampBulbMat: THREE.ShaderMaterial | null = null;
   private planGroup: THREE.Group | null = null;
@@ -435,12 +567,13 @@ export class IndustrialScene implements SceneContract {
   private gogglesGroup: THREE.Group | null = null;
   private gogglesFrameMat: THREE.MeshStandardMaterial | null = null;
   private tabletGroup: THREE.Group | null = null;
-  private tabletScreenMat: THREE.MeshStandardMaterial | null = null;
+  private tabletScreenMat: THREE.ShaderMaterial | null = null;
   private tabletAlertTex: THREE.CanvasTexture | null = null;
   private tabletResolvedTex: THREE.CanvasTexture | null = null;
   private tabletShowingResolved = false;
   private dustPoints: THREE.Points | null = null;
   private dustMat: THREE.ShaderMaterial | null = null;
+  private dustMotes: DustMote[] = [];
   private interactiveRoots: THREE.Object3D[] = [];
 
   private hoveredObjectId: string | null = null;
@@ -459,6 +592,10 @@ export class IndustrialScene implements SceneContract {
   private elapsedSec = 0;
   private motionMultiplier = 1;
   private currentDpr = 1;
+
+  private lampSurgeCooldown = 8.5;
+  private lampSurgeAge = -1;
+  private lampSurgeDuration = 1.35;
 
   private zoneChecked = false;
   private ppeChecked = false;
@@ -707,17 +844,17 @@ export class IndustrialScene implements SceneContract {
     this.lampShadeGlowLight = new THREE.PointLight(0xffb44c, 1.5, 1.75, 2.2);
     this.lampShadeGlowLight.position.set(-1.14, 2.15, -0.33);
 
-    const deskBounceLight = new THREE.PointLight(0xffb24c, 1.35, 2.35, 2.2);
-    deskBounceLight.position.set(-0.08, 1.24, 0.14);
+    this.deskBounceLight = new THREE.PointLight(0xffb24c, 1.35, 2.35, 2.2);
+    this.deskBounceLight.position.set(-0.08, 1.24, 0.14);
 
-    this.tabletGlowLight = new THREE.PointLight(0x42c496, 0.52, 1.1, 2.2);
+    this.tabletGlowLight = new THREE.PointLight(0xf0b85c, 0.52, 1.1, 2.2);
     this.tabletGlowLight.position.set(0.84, 1.18, -0.26);
 
     this.rootGroup.add(
       this.lampSpotLight,
       this.lampSpotLight.target,
       this.lampShadeGlowLight,
-      deskBounceLight,
+      this.deskBounceLight,
       this.tabletGlowLight,
     );
 
@@ -928,10 +1065,7 @@ export class IndustrialScene implements SceneContract {
       owner,
       'geometry',
       512,
-      () => {
-        const g = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.72, 0.002, 1.0));
-        return g;
-      },
+      () => new THREE.EdgesGeometry(new THREE.BoxGeometry(1.72, 0.002, 1.0)),
       (g) => g.dispose(),
     );
     const blotterTrimMat = this.registry.acquire(
@@ -1326,7 +1460,7 @@ export class IndustrialScene implements SceneContract {
       (g) => g.dispose(),
     );
 
-    const shadeInnerMat = this.registry.acquire(
+    this.shadeInnerMat = this.registry.acquire(
       'office:lampShadeInnerMat',
       owner,
       'material',
@@ -1400,7 +1534,7 @@ export class IndustrialScene implements SceneContract {
 
     const shadeOuter = new THREE.Mesh(shadeGeo, metalMat);
     shadeOuter.castShadow = true;
-    const shadeInner = new THREE.Mesh(shadeGeo, shadeInnerMat);
+    const shadeInner = new THREE.Mesh(shadeGeo, this.shadeInnerMat);
     shadeInner.scale.setScalar(0.985);
 
     const shadeRim = new THREE.Mesh(
@@ -2229,20 +2363,13 @@ export class IndustrialScene implements SceneContract {
         }),
       (m) => m.dispose(),
     );
+    const initialScreenTex = this.tabletAlertTex ?? planTex;
     this.tabletScreenMat = this.registry.acquire(
       'office:tabletScreenMat',
       owner,
       'material',
       512,
-      () =>
-        new THREE.MeshStandardMaterial({
-          map: this.tabletAlertTex,
-          emissive: 0xffffff,
-          emissiveMap: this.tabletAlertTex,
-          emissiveIntensity: 0.78,
-          roughness: 0.14,
-          metalness: 0.04,
-        }),
+      () => createTabletScreenEqMaterial(initialScreenTex),
       (m) => m.dispose(),
     );
     const standBaseGeo = this.registry.acquire(
@@ -2337,9 +2464,10 @@ export class IndustrialScene implements SceneContract {
       this.registry.release('office:dustMat', owner);
       this.dustPoints = null;
       this.dustMat = null;
+      this.dustMotes = [];
     }
 
-    const count = Math.round(70 * Math.max(0.2, profile.effects.particleDensity));
+    const count = Math.round(115 * Math.max(0.25, profile.effects.particleDensity));
     if (count <= 0) return;
 
     const tex = this.registry.acquire(
@@ -2351,21 +2479,59 @@ export class IndustrialScene implements SceneContract {
       (t) => t.dispose(),
     );
 
+    const pos = new Float32Array(count * 3);
+    const sizes = new Float32Array(count);
+    const phases = new Float32Array(count);
+    this.dustMotes = [];
+
+    for (let i = 0; i < count; i += 1) {
+      const t = 0.14 + Math.pow(Math.random(), 0.78) * 0.84;
+      const axisX = this.spotOriginVec.x + (this.spotTargetVec.x - this.spotOriginVec.x) * t;
+      const axisY = this.spotOriginVec.y + (this.spotTargetVec.y - this.spotOriginVec.y) * t;
+      const axisZ = this.spotOriginVec.z + (this.spotTargetVec.z - this.spotOriginVec.z) * t;
+
+      const spread = 0.14 + t * 0.78;
+      const ang = Math.random() * Math.PI * 2;
+      const r = Math.sqrt(Math.random()) * spread;
+      const bx = axisX + Math.cos(ang) * r;
+      const by = Math.max(1.04, Math.min(2.04, axisY + (Math.random() - 0.5) * 0.24));
+      const bz = axisZ + Math.sin(ang) * r;
+
+      this.dustMotes.push({
+        baseX: bx,
+        baseY: by,
+        baseZ: bz,
+        driftOffsetY: 0,
+        driftSpeedY: (Math.random() - 0.44) * 0.014,
+        ampX: 0.035 + Math.random() * 0.075,
+        ampY: 0.018 + Math.random() * 0.045,
+        ampZ: 0.035 + Math.random() * 0.075,
+        freqX: 0.18 + Math.random() * 0.34,
+        freqY: 0.16 + Math.random() * 0.28,
+        freqZ: 0.17 + Math.random() * 0.32,
+        phaseX: Math.random() * Math.PI * 2,
+        phaseY: Math.random() * Math.PI * 2,
+        phaseZ: Math.random() * Math.PI * 2,
+      });
+
+      const i3 = i * 3;
+      pos[i3] = bx;
+      pos[i3 + 1] = by;
+      pos[i3 + 2] = bz;
+      sizes[i] = 2.8 + Math.random() * 3.0;
+      phases[i] = Math.random() * Math.PI * 2;
+    }
+
     const geo = this.registry.acquire(
       'office:dustGeo',
       owner,
       'geometry',
-      count * 12,
+      count * 20,
       () => {
         const g = new THREE.BufferGeometry();
-        const pos = new Float32Array(count * 3);
-        for (let i = 0; i < count; i += 1) {
-          const i3 = i * 3;
-          pos[i3] = -1.1 + Math.random() * 1.85;
-          pos[i3 + 1] = 1.04 + Math.random() * 1.05;
-          pos[i3 + 2] = -0.48 + Math.random() * 1.05;
-        }
         g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        g.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+        g.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
         return g;
       },
       (g) => g.dispose(),
@@ -2457,8 +2623,37 @@ export class IndustrialScene implements SceneContract {
     const dt = deltaTimeSec * this.motionMultiplier;
     this.elapsedSec += dt;
 
+    let surgeValue = 0;
+    if (dt > 0) {
+      if (this.lampSurgeAge >= 0) {
+        this.lampSurgeAge += dt;
+        const progress = this.lampSurgeAge / Math.max(0.4, this.lampSurgeDuration);
+        if (progress >= 1) {
+          this.lampSurgeAge = -1;
+          this.lampSurgeCooldown = 10 + Math.random() * 9;
+        } else {
+          surgeValue = Math.pow(Math.sin(progress * Math.PI), 1.65);
+        }
+      } else {
+        this.lampSurgeCooldown -= dt;
+        if (this.lampSurgeCooldown <= 0) {
+          this.lampSurgeAge = 0;
+          this.lampSurgeDuration = 1.1 + Math.random() * 0.65;
+        }
+      }
+    }
+
     if (this.lampSpotLight) {
-      this.lampSpotLight.intensity = 36 + Math.sin(this.elapsedSec * 2.0) * 0.7;
+      this.lampSpotLight.intensity = 36 + surgeValue * 8.2;
+    }
+    if (this.lampShadeGlowLight) {
+      this.lampShadeGlowLight.intensity = 1.5 + surgeValue * 0.45;
+    }
+    if (this.deskBounceLight) {
+      this.deskBounceLight.intensity = 1.35 + surgeValue * 0.34;
+    }
+    if (this.shadeInnerMat) {
+      this.shadeInnerMat.emissiveIntensity = 0.45 + surgeValue * 0.18;
     }
 
     if (this.lampHeadGroup && this.lampBulbMat) {
@@ -2468,17 +2663,52 @@ export class IndustrialScene implements SceneContract {
       if (lampUniform) {
         (lampUniform.value as THREE.Vector3).copy(this.lampDownVec);
       }
+      const surgeUniform = this.lampBulbMat.uniforms['uSurge'];
+      if (surgeUniform) {
+        surgeUniform.value = surgeValue;
+      }
     }
 
-    if (this.dustPoints && dt > 0) {
-      const attr = this.dustPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
-      for (let i = 0; i < attr.count; i += 1) {
-        let y = attr.getY(i) + dt * (0.032 + (i % 5) * 0.006);
-        const x = attr.getX(i) + Math.sin(this.elapsedSec * 0.6 + i) * dt * 0.02;
-        if (y > 2.12) y = 1.04;
-        attr.setXY(i, x, y);
+    if (this.dustPoints && this.dustMat && this.dustMotes.length > 0) {
+      const timeUniform = this.dustMat.uniforms['uTime'];
+      if (timeUniform) {
+        timeUniform.value = this.elapsedSec;
       }
-      attr.needsUpdate = true;
+      const dustSurgeUniform = this.dustMat.uniforms['uSurge'];
+      if (dustSurgeUniform) {
+        dustSurgeUniform.value = surgeValue;
+      }
+
+      if (dt > 0) {
+        const attr = this.dustPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+        const posArr = attr.array as Float32Array;
+        const t = this.elapsedSec;
+
+        for (let i = 0; i < this.dustMotes.length; i += 1) {
+          const m = this.dustMotes[i];
+          if (!m) continue;
+
+          m.driftOffsetY += m.driftSpeedY * dt;
+          if (m.driftOffsetY > 0.18) m.driftOffsetY = -0.18;
+          else if (m.driftOffsetY < -0.18) m.driftOffsetY = 0.18;
+
+          const x =
+            m.baseX +
+            Math.sin(t * m.freqX + m.phaseX) * m.ampX +
+            Math.cos(t * m.freqZ * 0.65 + m.phaseY) * (m.ampX * 0.35);
+          const y = m.baseY + m.driftOffsetY + Math.sin(t * m.freqY + m.phaseY) * m.ampY;
+          const z =
+            m.baseZ +
+            Math.cos(t * m.freqZ + m.phaseZ) * m.ampZ +
+            Math.sin(t * m.freqX * 0.6 + m.phaseX) * (m.ampZ * 0.35);
+
+          const i3 = i * 3;
+          posArr[i3] = x;
+          posArr[i3 + 1] = y;
+          posArr[i3 + 2] = z;
+        }
+        attr.needsUpdate = true;
+      }
     }
 
     const lerpRate = Math.min(1, deltaTimeSec * 6);
@@ -2516,21 +2746,35 @@ export class IndustrialScene implements SceneContract {
       const targetY = hovered ? 1.018 : 0.976;
       this.tabletGroup.position.y += (targetY - this.tabletGroup.position.y) * lerpRate;
 
+      const uMap = this.tabletScreenMat.uniforms['uMap'];
+      const uTime = this.tabletScreenMat.uniforms['uTime'];
+      const uBrightness = this.tabletScreenMat.uniforms['uBrightness'];
+      const uAccent = this.tabletScreenMat.uniforms['uAccent'];
+      const uEqEnergy = this.tabletScreenMat.uniforms['uEqEnergy'];
+
       if (this.resolved !== this.tabletShowingResolved) {
         const nextTex = this.resolved ? this.tabletResolvedTex : this.tabletAlertTex;
-        if (nextTex) {
-          this.tabletScreenMat.map = nextTex;
-          this.tabletScreenMat.emissiveMap = nextTex;
-          this.tabletScreenMat.needsUpdate = true;
+        if (nextTex && uMap) {
+          uMap.value = nextTex;
           this.tabletShowingResolved = this.resolved;
         }
+      }
+
+      if (uTime) uTime.value = this.elapsedSec;
+      if (uBrightness) {
+        uBrightness.value = hovered ? 1.08 : this.resolved ? 0.92 : 0.84;
+      }
+      if (uAccent) {
+        (uAccent.value as THREE.Color).setHex(this.resolved ? 0x3fd293 : 0xf0b85c);
+      }
+      if (uEqEnergy) {
+        const targetEnergy = this.motionMultiplier > 0 ? (hovered ? 1.0 : 0.78) : 0.18;
+        uEqEnergy.value += (targetEnergy - (uEqEnergy.value as number)) * lerpRate;
       }
 
       if (this.tabletGlowLight) {
         this.tabletGlowLight.color.setHex(this.resolved ? 0x3fd293 : 0xf0b85c);
       }
-
-      this.tabletScreenMat.emissiveIntensity = hovered ? 1.08 : this.resolved ? 0.88 : 0.78;
     }
 
     const targetX =
@@ -2553,7 +2797,9 @@ export class IndustrialScene implements SceneContract {
     this.registry.releaseOwner(`scene:${this.id}`);
     this.lampSpotLight = null;
     this.lampShadeGlowLight = null;
+    this.deskBounceLight = null;
     this.tabletGlowLight = null;
+    this.shadeInnerMat = null;
     this.lampHeadGroup = null;
     this.lampBulbMat = null;
     this.planGroup = null;
@@ -2569,6 +2815,7 @@ export class IndustrialScene implements SceneContract {
     this.tabletShowingResolved = false;
     this.dustPoints = null;
     this.dustMat = null;
+    this.dustMotes = [];
     this.interactiveRoots = [];
     this.hoveredObjectId = null;
     this.state = 'DISPOSED';
