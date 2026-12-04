@@ -80,8 +80,10 @@ const OT_PROGRAMS: readonly OtProgramSpec[] = [
     periodicity: 'Повторный: 1 раз в 6 мес. (РПО в 1-й год — 1 раз в 3 мес.)',
     practice: 'Очно на рабочем месте под руководством наставника',
     roles: ['all', 'newcomer', 'worker', 'high-risk', 'manager', 'office'],
-    availability: 'planned',
-    availabilityLabel: 'Готовится отдельный курс',
+    availability: 'active',
+    availabilityLabel: 'Открыт полный курс · 4 урока',
+    courseSlug: 'ot-briefings-and-internship',
+    testId: 'test-ot-briefings-internship',
   },
   {
     id: 'ot-program-a',
@@ -221,7 +223,7 @@ export function DirectionPage() {
 
   const courses = getCoursesByDirection(direction.id);
   const primaryCourse = courses[0];
-  const normativeRefs = getNormativeRefs(['pp-rf-2464', 'mintrud-766n']);
+  const normativeRefs = getNormativeRefs(['tk-rf-ot', 'pp-rf-2464', 'mintrud-766n']);
   const activeRoleMeta = ROLE_FILTERS.find((item) => item.id === selectedRole) ?? ROLE_FILTERS[0];
   const visiblePrograms =
     selectedRole === 'all'
@@ -396,7 +398,7 @@ export function DirectionPage() {
                       className="btn btn-primary"
                       onClick={() => experienceBus.emit('uiSound', 'click')}
                     >
-                      Открыть учебный модуль
+                      Открыть учебный курс
                     </Link>
                     {program.simulatorId && (
                       <Link
@@ -419,8 +421,8 @@ export function DirectionPage() {
                   </div>
                 ) : (
                   <span className="muted" style={{ fontSize: '0.86rem' }}>
-                    Контент программы готовится к публикации. Базовый предсменный осмотр и проверку
-                    СИЗ можно пройти уже сейчас в открытом модуле.
+                    Контент программы готовится к публикации. Базовый предсменный осмотр, проверку
+                    СИЗ и курс по инструктажам можно пройти уже сейчас.
                   </span>
                 )}
               </div>
@@ -484,36 +486,41 @@ export function DirectionPage() {
               Открытые учебные модули направления
             </h2>
           </div>
-          <span className="section-status-pill">Доступно модулей: {courses.length}</span>
+          <span className="section-status-pill">Доступно курсов: {courses.length}</span>
         </div>
         <div className="grid-cards">
-          {courses.map((course) => (
-            <article
-              key={course.id}
-              className="panel panel-accent"
-              style={{ ['--world-accent' as string]: direction.accentToken }}
-            >
-              <span className="badge badge-warn">
-                Ознакомительный модуль · v{course.courseVersion}
-              </span>
-              <h3 style={{ margin: 0 }}>{course.title}</h3>
-              <p className="muted" style={{ margin: 0 }}>
-                {course.summary}
-              </p>
-              <p className="muted" style={{ margin: 0, fontSize: '0.9rem' }}>
-                Длительность: ~{course.durationMinutes} мин · Обновлено: {course.updatedAt}
-              </p>
-              <div style={{ marginTop: 'auto' }}>
-                <Link
-                  to={`/courses/${course.slug}`}
-                  className="btn btn-primary"
-                  onClick={() => experienceBus.emit('uiSound', 'click')}
-                >
-                  Открыть программу курса
-                </Link>
-              </div>
-            </article>
-          ))}
+          {courses.map((course) => {
+            const isDemo = course.courseVersion.includes('demo');
+            const lessonCount = course.modules.reduce((acc, mod) => acc + mod.lessonIds.length, 0);
+            return (
+              <article
+                key={course.id}
+                className="panel panel-accent"
+                style={{ ['--world-accent' as string]: direction.accentToken }}
+              >
+                <span className={isDemo ? 'badge badge-warn' : 'badge badge-ok'}>
+                  {isDemo ? 'Ознакомительный модуль' : 'Учебный курс'} · v{course.courseVersion}
+                </span>
+                <h3 style={{ margin: 0 }}>{course.title}</h3>
+                <p className="muted" style={{ margin: 0 }}>
+                  {course.summary}
+                </p>
+                <p className="muted" style={{ margin: 0, fontSize: '0.9rem' }}>
+                  Уроков: {lessonCount} · Длительность: ~{course.durationMinutes} мин · Обновлено:{' '}
+                  {course.updatedAt}
+                </p>
+                <div style={{ marginTop: 'auto' }}>
+                  <Link
+                    to={`/courses/${course.slug}`}
+                    className="btn btn-primary"
+                    onClick={() => experienceBus.emit('uiSound', 'click')}
+                  >
+                    Открыть программу курса
+                  </Link>
+                </div>
+              </article>
+            );
+          })}
         </div>
       </section>
 
@@ -560,7 +567,9 @@ export function DirectionPage() {
                     <strong>
                       {ref.title} ({ref.documentNumber} от {ref.documentDate})
                     </strong>
-                    <span className="badge badge-ok">Действует до {ref.effectiveTo ?? 'бессрочно'}</span>
+                    <span className="badge badge-ok">
+                      Действует до {ref.effectiveTo ?? 'бессрочно'}
+                    </span>
                   </div>
                   <p className="muted" style={{ margin: 0, fontSize: '0.9rem' }}>
                     {ref.referencePoint}. Применение: {ref.applicability}.
