@@ -134,36 +134,36 @@ export function createNebulaSkyTexture(): THREE.DataTexture {
         const dirZ = sinPhi * Math.sin(theta);
 
         const tilt = dirY + dirX * 0.32 - dirZ * 0.16;
-        const milkyBand = Math.exp(-Math.abs(tilt) * 3.1);
-        const coreBand = Math.exp(-Math.abs(tilt + 0.03) * 8.2);
+        const milkyBand = Math.exp(-Math.abs(tilt) * 2.8);
+        const coreBand = Math.exp(-Math.abs(tilt + 0.03) * 7.2);
 
         const n1 =
           0.62 * tileValueNoise(u, v, 6, 307) +
           0.38 * tileValueNoise(u, v, 12, 349);
         const n2 = tileValueNoise(u, v, 18, 401);
-        const rift = Math.max(0, Math.min(1, (tileValueNoise(u, v, 10, 443) - 0.44) / 0.36));
+        const rift = Math.max(0, Math.min(1, (tileValueNoise(u, v, 10, 443) - 0.46) / 0.36));
 
-        const blueCloud = Math.max(0, Math.min(1, (n1 * 0.66 + n2 * 0.34 - 0.32) / 0.52));
-        const warmCore = Math.max(0, Math.min(1, (n1 * n2 * 1.48 - 0.36) / 0.48));
-        const dustMask = 1 - rift * coreBand * 0.58;
+        const blueCloud = Math.max(0, Math.min(1, (n1 * 0.66 + n2 * 0.34 - 0.28) / 0.54));
+        const warmCore = Math.max(0, Math.min(1, (n1 * n2 * 1.56 - 0.32) / 0.48));
+        const dustMask = 1 - rift * coreBand * 0.42;
 
         const r =
-          (0.006 +
-            milkyBand * 0.017 +
-            blueCloud * milkyBand * 0.028 +
-            warmCore * coreBand * 0.13) *
+          (0.013 +
+            milkyBand * 0.03 +
+            blueCloud * milkyBand * 0.052 +
+            warmCore * coreBand * 0.2) *
           dustMask;
         const g =
-          (0.01 +
-            milkyBand * 0.03 +
-            blueCloud * milkyBand * (0.068 + n2 * 0.024) +
-            warmCore * coreBand * 0.062) *
+          (0.022 +
+            milkyBand * 0.056 +
+            blueCloud * milkyBand * (0.125 + n2 * 0.04) +
+            warmCore * coreBand * 0.096) *
           dustMask;
         const b =
-          (0.022 +
-            milkyBand * 0.064 +
-            blueCloud * milkyBand * (0.165 - n2 * 0.02) +
-            warmCore * coreBand * 0.028) *
+          (0.046 +
+            milkyBand * 0.116 +
+            blueCloud * milkyBand * (0.275 - n2 * 0.025) +
+            warmCore * coreBand * 0.046) *
           dustMask;
 
         const idx = (y * width + x) * 4;
@@ -236,7 +236,7 @@ export function createGenesisStarMaterial(
         float w1 = sin(unitPos.x * 7.5 + t) * cos(unitPos.y * 7.0 - t * 0.85) * sin(unitPos.z * 8.0 + t * 0.65);
         float w2 = cos(unitPos.x * 14.0 - t * 1.35 + unitPos.z * 12.0) * 0.45;
         float swell = w1 * 0.65 + w2 * 0.35;
-        float disp = (swell * 0.032 + uImpactFlash * 0.009) * uMotion;
+        float disp = (swell * 0.022 + uImpactFlash * 0.008) * uMotion;
 
         vec3 displaced = position + normal * disp;
         vec4 mvPos = modelViewMatrix * vec4(displaced, 1.0);
@@ -278,28 +278,28 @@ export function createGenesisStarMaterial(
         float fineCells = boilB.a;
 
         float sunspotMask = smoothstep(0.28, 0.11, macro.r * 0.74 + boilA.r * 0.26);
-        float activeFlare = smoothstep(0.76, 0.95, macro.g * 0.56 + boilB.g * 0.44);
+        float activeFlare = smoothstep(0.75, 0.94, macro.g * 0.56 + boilB.g * 0.44);
 
         float heat = clamp(
-          (convection - 0.17) * 0.76 +
+          (convection - 0.16) * 0.78 +
           filaments * 0.32 +
-          (fineCells - 0.45) * 0.22 +
+          (fineCells - 0.44) * 0.22 +
           vSwell * 0.08 +
-          activeFlare * 0.34 -
+          activeFlare * 0.36 -
           sunspotMask * 0.48,
           0.0,
           1.0
         );
 
         float ndv = max(dot(normalize(vNormal), normalize(vViewDir)), 0.0);
-        float limbDarkening = mix(0.32, 1.0, pow(ndv, 0.62));
-        float chromoRim = pow(1.0 - ndv, 2.4);
+        float limbDarkening = mix(0.42, 1.0, pow(ndv, 0.54));
+        float chromoRim = pow(1.0 - ndv, 2.2);
 
         vec3 umbra = vec3(0.11, 0.012, 0.002);
         vec3 deepCrimson = mix(vec3(0.58, 0.075, 0.005), uAccentColor * 0.48, 0.10);
-        vec3 fieryOrange = mix(vec3(0.96, 0.25, 0.014), uAccentColor * 0.86, 0.12);
-        vec3 solarGold = vec3(1.12, 0.56, 0.07);
-        vec3 whiteHot = vec3(1.38, 1.06, 0.52);
+        vec3 fieryOrange = mix(vec3(0.98, 0.27, 0.015), uAccentColor * 0.86, 0.12);
+        vec3 solarGold = vec3(1.16, 0.58, 0.08);
+        vec3 whiteHot = vec3(1.42, 1.10, 0.54);
 
         vec3 color = mix(umbra, deepCrimson, smoothstep(0.05, 0.28, heat));
         color = mix(color, fieryOrange, smoothstep(0.24, 0.56, heat));
@@ -307,10 +307,10 @@ export function createGenesisStarMaterial(
         color = mix(color, whiteHot, smoothstep(0.84, 0.99, heat));
 
         color *= limbDarkening;
-        color += vec3(1.25, 0.52, 0.06) * activeFlare * 0.32;
+        color += vec3(1.28, 0.54, 0.06) * activeFlare * 0.34;
 
-        vec3 rimFire = mix(vec3(1.16, 0.28, 0.025), uAccentColor * 1.05, 0.18);
-        color += rimFire * chromoRim * (1.02 + boilB.g * 0.58 + uImpactFlash * 0.60);
+        vec3 rimFire = mix(vec3(1.26, 0.42, 0.05), uAccentColor * 1.08, 0.16);
+        color += rimFire * chromoRim * (1.12 + boilB.g * 0.50 + uImpactFlash * 0.60);
         color += vec3(0.28, 0.13, 0.03) * uImpactFlash * (0.4 + chromoRim);
 
         gl_FragColor = vec4(color, 1.0);
@@ -354,24 +354,17 @@ export function createChromosphereShellMaterial(
       varying vec3 vNormal;
       varying vec3 vViewDir;
       varying vec3 vUnitPos;
-      varying float vSurge;
 
       void main() {
         vec3 unitPos = normalize(position);
-        float t = uTime * 1.55 * uMotion;
-        float s1 = sin(unitPos.x * 7.5 + t) * cos(unitPos.y * 6.8 - t * 0.92) * sin(unitPos.z * 8.2 + t * 0.74);
-        float s2 = sin((unitPos.x - unitPos.y) * 14.5 - t * 1.75) * cos(unitPos.z * 13.0 + t * 1.25);
-        float s3 = cos((unitPos.y + unitPos.z) * 21.0 + t * 2.2) * sin(unitPos.x * 18.0 - t * 1.4);
-        float surge = s1 * 0.54 + s2 * 0.30 + s3 * 0.16;
-        float bulge = (surge * 0.115 + max(0.0, s1) * 0.065) * uMotion;
-
-        vec3 displaced = position + normal * bulge;
+        float t = uTime * 1.15 * uMotion;
+        float swell = sin(unitPos.x * 6.0 + t) * cos(unitPos.y * 6.5 - t * 0.8) * 0.012 * uMotion;
+        vec3 displaced = position + normal * swell;
         vec4 mvPos = modelViewMatrix * vec4(displaced, 1.0);
 
         vNormal = normalize(normalMatrix * normal);
         vViewDir = normalize(-mvPos.xyz);
         vUnitPos = unitPos;
-        vSurge = surge * 0.5 + 0.5;
 
         gl_Position = projectionMatrix * mvPos;
       }
@@ -387,38 +380,30 @@ export function createChromosphereShellMaterial(
       varying vec3 vNormal;
       varying vec3 vViewDir;
       varying vec3 vUnitPos;
-      varying float vSurge;
 
       void main() {
         float ndv = max(dot(normalize(vNormal), normalize(vViewDir)), 0.0);
-        if (ndv > 0.70) discard;
+        if (ndv <= 0.16 || ndv >= 0.72) discard;
 
         vec3 nPos = normalize(vUnitPos);
-        float t = uTime * 0.115 * uMotion;
+        float t = uTime * 0.105 * uMotion;
 
-        vec4 flameA = sampleTriplanar(uNoiseTex, nPos, nPos, 1.25, vec2(t * 1.35, -t * 1.85));
-        vec4 flameB = sampleTriplanar(uNoiseTex, nPos, nPos, 2.75, vec2(-t * 2.35, t * 2.15));
-        vec4 flameC = sampleTriplanar(uNoiseTex, nPos, nPos, 4.6, vec2(t * 1.6, t * 2.6));
+        vec4 flameA = sampleTriplanar(uNoiseTex, nPos, nPos, 1.45, vec2(t * 1.35, -t * 1.75));
+        vec4 flameB = sampleTriplanar(uNoiseTex, nPos, nPos, 3.0, vec2(-t * 2.15, t * 1.95));
 
-        float plasma = flameA.g * 0.48 + flameB.g * 0.32 + flameC.g * 0.12 + flameA.r * 0.08;
-        float limbReach = 1.0 - smoothstep(0.0, 0.66, ndv);
-        float outerFeather = smoothstep(0.015, 0.22, ndv);
+        float outerSoft = pow(smoothstep(0.16, 0.42, ndv), 2.3);
+        float innerSoft = pow(smoothstep(0.72, 0.30, ndv), 1.8);
+        float band = outerSoft * innerSoft;
 
-        float heightCutoff = mix(0.20, 0.78, pow(1.0 - ndv / 0.66, 1.25));
-        float licks = smoothstep(heightCutoff - 0.12, heightCutoff + 0.20, plasma + vSurge * 0.16);
-        float hotWisps = pow(flameB.g * 0.6 + flameC.g * 0.4, 2.2) * smoothstep(0.03, 0.38, ndv) * 0.72;
+        float plasma = 0.42 + 0.58 * (flameA.g * 0.62 + flameB.g * 0.38);
+        float alpha = band * plasma * (0.64 + uImpactFlash * 0.36);
+        if (alpha < 0.005) discard;
 
-        float intensity = (licks * 0.95 + hotWisps) * limbReach * outerFeather;
-        if (intensity < 0.01) discard;
+        vec3 outerOrange = mix(vec3(1.16, 0.34, 0.03), uAccentColor * 0.9, 0.16);
+        vec3 innerGold = vec3(1.42, 0.86, 0.24);
+        vec3 col = mix(outerOrange, innerGold, smoothstep(0.24, 0.56, ndv));
 
-        vec3 crimsonTip = mix(vec3(1.08, 0.18, 0.015), uAccentColor * 0.85, 0.18);
-        vec3 orangeBody = vec3(1.26, 0.46, 0.05);
-        vec3 goldRoot = vec3(1.42, 0.88, 0.24);
-        vec3 col = mix(crimsonTip, orangeBody, clamp(ndv * 1.45 + flameA.r * 0.25, 0.0, 1.0));
-        col = mix(col, goldRoot, clamp(ndv * 2.1 - 0.25 + flameB.a * 0.22, 0.0, 1.0));
-
-        float alpha = clamp(intensity * (0.98 + uImpactFlash * 0.45), 0.0, 0.90);
-        gl_FragColor = vec4(col * 1.08, alpha);
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.70));
       }
     `,
   });
@@ -469,10 +454,10 @@ export function createSolarFlareMaterial(
         float arch = sin(uv.x * 3.1415926);
         float cycle = 0.5 + 0.5 * sin(uTime * uSpeed + uPhase);
         float grow = smoothstep(0.0, 0.65, cycle);
-        float swayA = sin(uTime * 1.7 + uPhase + uv.x * 9.5) * 0.082;
-        float swayB = cos(uTime * 2.5 - uPhase * 1.3 + uv.x * 16.0) * 0.038;
-        vec3 radialPush = normalize(position + vec3(0.0001)) * (arch * 0.14 * grow);
-        vec3 pos = position + radialPush + normal * ((swayA + swayB) * arch * (0.4 + 0.8 * grow));
+        float swayA = sin(uTime * 1.65 + uPhase + uv.x * 9.5) * 0.088;
+        float swayB = cos(uTime * 2.4 - uPhase * 1.3 + uv.x * 16.0) * 0.042;
+        vec3 radialPush = normalize(position + vec3(0.0001)) * (arch * 0.24 * grow);
+        vec3 pos = position + radialPush + normal * ((swayA + swayB) * arch * (0.4 + 0.85 * grow));
         vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
         vNormal = normalize(normalMatrix * normal);
         vViewDir = normalize(-mvPos.xyz);
@@ -501,20 +486,20 @@ export function createSolarFlareMaterial(
         vec4 nA = texture2D(uNoiseTex, flowA);
         vec4 nB = texture2D(uNoiseTex, flowB);
 
-        float plasmaStrands = pow(nA.g * 0.58 + nB.g * 0.42, 1.45);
-        float breakup = smoothstep(0.16, 0.80, nA.r * 0.52 + nB.a * 0.48 + eruption * 0.34 - 0.14);
+        float plasmaStrands = pow(nA.g * 0.58 + nB.g * 0.42, 1.5);
+        float breakup = smoothstep(0.18, 0.84, nA.r * 0.52 + nB.a * 0.48 + eruption * 0.30 - 0.16);
 
-        float endsFade = smoothstep(0.0, 0.24, vUv.x) * (1.0 - smoothstep(0.76, 1.0, vUv.x));
-        float crossFade = pow(sin(vUv.y * 3.1415926), 2.9);
-        float viewSoft = pow(abs(dot(normalize(vNormal), normalize(vViewDir))), 0.85);
+        float endsFade = smoothstep(0.0, 0.26, vUv.x) * (1.0 - smoothstep(0.74, 1.0, vUv.x));
+        float crossFade = pow(sin(vUv.y * 3.1415926), 3.4);
+        float viewSoft = pow(abs(dot(normalize(vNormal), normalize(vViewDir))), 1.3);
 
         vec3 outerPlasma = mix(vec3(1.06, 0.20, 0.015), uColor * 0.84, 0.18);
-        vec3 innerFlame = vec3(1.44, 0.84, 0.24);
+        vec3 innerFlame = vec3(1.42, 0.82, 0.22);
         vec3 col = mix(outerPlasma, innerFlame, smoothstep(0.28, 0.88, plasmaStrands * crossFade));
 
-        float alpha = endsFade * crossFade * viewSoft * breakup * (0.26 + 0.74 * plasmaStrands) * eruption * 0.82 * uIntensity;
+        float alpha = endsFade * crossFade * viewSoft * breakup * (0.24 + 0.76 * plasmaStrands) * eruption * 0.68 * uIntensity;
         if (alpha < 0.008) discard;
-        gl_FragColor = vec4(col * 1.12, clamp(alpha, 0.0, 0.86));
+        gl_FragColor = vec4(col * 1.08, clamp(alpha, 0.0, 0.80));
       }
     `,
   });
@@ -563,33 +548,49 @@ export function createStarCoronaMaterial(
       void main() {
         vec2 p = (vUv - 0.5) * 2.0;
         float r = length(p);
-        if (r >= 1.0) discard;
+        if (r >= 0.99) discard;
 
         float angle = atan(p.y, p.x);
         float uAngle = angle / 6.2831853 + 0.5;
 
-        vec4 plumeA = texture2D(uNoiseTex, vec2(uAngle * 2.0 + uTime * 0.015, r * 0.54 - uTime * 0.082));
-        vec4 plumeB = texture2D(uNoiseTex, vec2(uAngle * 4.0 - uTime * 0.022, r * 0.90 - uTime * 0.115));
-        float haze = plumeA.r * 0.56 + plumeB.r * 0.44;
-        float wisps = pow(plumeA.g * 0.54 + plumeB.g * 0.46, 1.35);
+        float d = max(0.0, r - 0.252);
+        float normD = clamp(d / 0.73, 0.0, 1.0);
 
-        float flareLicks = smoothstep(0.42, 0.86, wisps * haze * 1.85) * exp(-pow(max(0.0, r - 0.44) * 5.2, 2.0));
-        float breathing = 0.72 + 0.28 * sin(uTime * 0.54 + plumeA.r * 6.28318);
+        vec4 curl = texture2D(uNoiseTex, vec2(uAngle * 3.0 + uTime * 0.011, r * 0.66 - uTime * 0.068));
+        float angWarp = (curl.r - 0.5) * (0.044 + normD * 0.105);
 
-        float chromoHalo = exp(-pow(max(0.0, r - 0.42) * 6.6, 2.0)) * (0.44 + 0.36 * wisps);
-        float innerMist = exp(-r * r * 8.2) * (0.30 + 0.34 * haze);
-        float outerPlumes = exp(-r * r * 4.5) * (wisps * haze * 0.44) * breathing;
+        vec4 flame1 = texture2D(uNoiseTex, vec2(uAngle * 5.0 + angWarp, r * 0.94 - uTime * 0.14));
+        vec4 flame2 = texture2D(uNoiseTex, vec2(uAngle * 8.0 - angWarp * 1.35, r * 1.52 - uTime * 0.21));
+        vec4 mist = texture2D(uNoiseTex, vec2(uAngle * 2.0 - uTime * 0.009, r * 0.44 - uTime * 0.052));
 
-        float edgeFade = smoothstep(1.0, 0.34, r);
+        float tongueReach = 0.095 + curl.g * 0.155 + flame1.r * 0.125;
+        float tRatio = d / max(0.05, tongueReach);
+        float blurWidth = mix(0.26, 0.86, clamp(normD * 2.1, 0.0, 1.0));
+        float flameTongues = smoothstep(1.0 + blurWidth, max(0.0, 0.20 - blurWidth * 0.35), tRatio);
+        float flameTexture = mix(0.36, 1.0, flame1.g * 0.56 + flame2.g * 0.28 + curl.r * 0.16);
+        float tonguesEnergy = flameTongues * flameTexture * exp(-d * 4.5) * 0.90;
+
+        float limbFire = exp(-d * 18.5) * (0.64 + 0.42 * flame2.g);
+
+        float wispField = pow(clamp(flame1.r * 0.48 + curl.g * 0.32 + mist.g * 0.20, 0.0, 1.0), 1.25);
+        float midPlumes = exp(-d * 4.2) * wispField * (0.34 + 0.34 * mist.r);
+
+        float breathing = 0.80 + 0.20 * sin(uTime * 0.46 + mist.r * 6.28318);
+        float outerMist = exp(-d * 2.85) * (0.16 + 0.24 * mist.r) * breathing;
+
+        float edgeFade = smoothstep(0.99, 0.24, r);
         edgeFade = edgeFade * edgeFade * edgeFade;
 
-        vec3 deepFire = mix(vec3(0.96, 0.22, 0.025), uAccentColor * 0.80, 0.18);
-        vec3 warmAmber = vec3(1.14, 0.58, 0.12);
-        vec3 col = mix(deepFire, warmAmber, clamp(exp(-r * r * 7.2) + wisps * 0.22, 0.0, 1.0));
+        vec3 hotBase = vec3(1.50, 0.94, 0.34);
+        vec3 vividFire = vec3(1.22, 0.42, 0.045);
+        vec3 softAmberMist = mix(vec3(0.88, 0.20, 0.024), uAccentColor * 0.72, 0.18);
 
-        float alpha = (chromoHalo + innerMist + outerPlumes + flareLicks * 0.52) * edgeFade * (1.0 + uImpactFlash * 0.35);
+        vec3 col = mix(hotBase, vividFire, smoothstep(0.0, 0.16, d));
+        col = mix(col, softAmberMist, smoothstep(0.12, 0.50, d));
+
+        float alpha = (limbFire + tonguesEnergy + midPlumes + outerMist) * edgeFade * (1.0 + uImpactFlash * 0.35);
         if (alpha < 0.004) discard;
-        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.82));
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.86));
       }
     `,
   });
@@ -635,7 +636,7 @@ export function createDeepSpaceNebulaMaterial(
         float v = acos(clamp(d.y, -1.0, 1.0)) / 3.1415926;
 
         vec4 sky = texture2D(uSkyTex, vec2(u, v));
-        vec3 color = sky.rgb + uAccentColor * sky.a * 0.16;
+        vec3 color = sky.rgb * 1.15 + uAccentColor * sky.a * 0.22;
 
         gl_FragColor = vec4(color, 1.0);
       }
@@ -681,13 +682,13 @@ export function createStarfieldMaterial(): THREE.ShaderMaterial {
         float waveC = sin(uTime * (aSpeed * 0.37) + aPhase * 2.3) * 0.5 + 0.5;
         float scint = waveA * 0.54 + waveB * 0.28 + waveC * 0.18;
 
-        vTwinkle = 0.28 + 0.72 * scint;
+        vTwinkle = 0.36 + 0.64 * scint;
         vChromaShift = (waveA - waveB) * 0.14;
         vHero = smoothstep(3.1, 5.5, aSize);
 
         vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
         float dist = max(8.0, -mvPos.z);
-        gl_PointSize = clamp(aSize * uPixelRatio * (40.0 / dist) * (0.84 + 0.32 * scint), 1.2, 28.0);
+        gl_PointSize = clamp(aSize * uPixelRatio * (42.0 / dist) * (0.86 + 0.32 * scint), 1.3, 28.0);
         gl_Position = projectionMatrix * mvPos;
       }
     `,
@@ -705,8 +706,8 @@ export function createStarfieldMaterial(): THREE.ShaderMaterial {
         float circleFade = smoothstep(0.495, 0.05, d);
         circleFade = circleFade * circleFade;
 
-        float core = exp(-d * d * 78.0);
-        float airyDisk = exp(-d * d * 20.0) * (0.28 + 0.24 * vHero) * circleFade;
+        float core = exp(-d * d * 74.0);
+        float airyDisk = exp(-d * d * 19.0) * (0.32 + 0.26 * vHero) * circleFade;
 
         float spikeEnvelope = smoothstep(0.46, 0.0, d);
         spikeEnvelope = spikeEnvelope * spikeEnvelope;
@@ -729,9 +730,9 @@ export function createStarfieldMaterial(): THREE.ShaderMaterial {
         float alpha = clamp(intensity * vTwinkle, 0.0, 1.0);
         if (alpha < 0.004) discard;
 
-        vec3 tint = clamp(vColor + vec3(vChromaShift, 0.0, -vChromaShift), vec3(0.45), vec3(1.15));
+        vec3 tint = clamp(vColor + vec3(vChromaShift, 0.0, -vChromaShift), vec3(0.45), vec3(1.18));
         vec3 col = mix(tint, vec3(1.0, 0.995, 0.98), clamp(core * 0.84 + mainSpikes * 0.22, 0.0, 1.0));
-        gl_FragColor = vec4(col * (1.0 + vHero * 0.26), alpha);
+        gl_FragColor = vec4(col * (1.10 + vHero * 0.28), alpha);
       }
     `,
   });
@@ -958,7 +959,7 @@ export function createAsteroidMaterial(
         albedo = mix(albedo, regolithDust, rimDust * 0.55 + smoothstep(0.70, 0.94, rockSample.a) * 0.25);
         albedo *= 0.42 + 0.58 * craterAo;
 
-        vec3 nightBounce = vec3(0.014, 0.024, 0.044);
+        vec3 nightBounce = vec3(0.016, 0.026, 0.048);
         vec3 sunKey = mix(vec3(1.26, 0.90, 0.56), uSunColor * 1.24, 0.30);
 
         vec3 col = albedo * (nightBounce + sunKey * sunLit * 1.48);
@@ -1142,7 +1143,8 @@ export function createProtostarCoreMaterial(
     uniforms,
     transparent: true,
     depthTest: true,
-    depthWrite: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
     vertexShader: `
       uniform float uTime;
 
@@ -1152,7 +1154,7 @@ export function createProtostarCoreMaterial(
 
       void main() {
         vec3 unitPos = normalize(position);
-        float pulse = sin(unitPos.x * 7.5 + uTime * 1.8) * cos(unitPos.y * 7.0 - uTime * 1.4) * 0.028;
+        float pulse = sin(unitPos.x * 7.5 + uTime * 1.8) * cos(unitPos.y * 7.0 - uTime * 1.4) * 0.022;
         vec3 pos = position + normal * pulse;
         vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
 
@@ -1175,25 +1177,27 @@ export function createProtostarCoreMaterial(
       varying vec3 vLocalPos;
 
       void main() {
+        float ndv = max(dot(normalize(vNormal), normalize(vViewDir)), 0.0);
+        if (ndv <= 0.14) discard;
+
         float t = uTime * 0.095;
         vec3 nPos = normalize(vLocalPos);
         vec4 sampleA = sampleTriplanar(uNoiseTex, nPos, nPos, 1.45, vec2(t, -t * 0.72));
         vec4 sampleB = sampleTriplanar(uNoiseTex, nPos, nPos, 2.8, vec2(-t * 1.2, t * 0.9));
-        float ndv = max(dot(normalize(vNormal), normalize(vViewDir)), 0.0);
 
-        float softEdge = smoothstep(0.0, 0.42, ndv);
-        float coreWeight = pow(ndv, 1.15);
-        float turbulence = sampleA.r * 0.55 + sampleB.g * 0.45;
+        float softBody = pow(smoothstep(0.14, 0.88, ndv), 2.0);
+        float coreCenter = pow(ndv, 2.4);
+        float turbulence = sampleA.r * 0.56 + sampleB.g * 0.44;
 
-        vec3 incandCenter = vec3(1.62, 1.56, 1.46);
-        vec3 midPlasma = mix(uColor * 1.35, vec3(1.15, 1.08, 0.98), 0.36);
-        vec3 outerTint = uColor * 1.12;
+        vec3 incandCenter = vec3(1.66, 1.60, 1.50);
+        vec3 midPlasma = mix(uColor * 1.38, vec3(1.16, 1.10, 1.0), 0.34);
+        vec3 outerTint = uColor * 1.08;
 
-        vec3 col = mix(outerTint, midPlasma, smoothstep(0.18, 0.74, turbulence));
-        col = mix(col, incandCenter, clamp(coreWeight * 0.88 + sampleB.g * 0.24, 0.0, 1.0));
-        col *= (0.94 + 0.14 * sin(uTime * 2.4)) * uIntensity;
+        vec3 col = mix(outerTint, midPlasma, smoothstep(0.16, 0.76, turbulence));
+        col = mix(col, incandCenter, clamp(coreCenter * 0.92 + sampleB.g * 0.22, 0.0, 1.0));
 
-        gl_FragColor = vec4(col, softEdge);
+        float alpha = softBody * (0.86 + 0.14 * sin(uTime * 2.4)) * clamp(uIntensity, 0.6, 1.6);
+        gl_FragColor = vec4(col * (0.94 + 0.12 * sin(uTime * 2.4)), clamp(alpha, 0.0, 0.96));
       }
     `,
   });
@@ -1247,37 +1251,45 @@ export function createProtostarHaloMaterial(
         float angle = atan(p.y, p.x);
         float uAngle = angle / 6.2831853 + 0.5;
 
-        vec4 nA = texture2D(uNoiseTex, vec2(uAngle * 2.0 + uTime * 0.018, r * 0.65 - uTime * 0.08));
-        vec4 nB = texture2D(uNoiseTex, vec2(uAngle * 3.0 - uTime * 0.024, r * 1.15 - uTime * 0.12));
+        vec4 nA = texture2D(uNoiseTex, vec2(uAngle * 2.0 + uTime * 0.016, r * 0.62 - uTime * 0.075));
+        vec4 nB = texture2D(uNoiseTex, vec2(uAngle * 3.0 - uTime * 0.022, r * 1.08 - uTime * 0.11));
         float cloud = nA.r * 0.58 + nB.r * 0.42;
-        float wisps = pow(nA.g * 0.55 + nB.g * 0.45, 1.35);
+        float wisps = pow(nA.g * 0.55 + nB.g * 0.45, 1.32);
 
-        float edgeFade = smoothstep(0.98, 0.10, r);
+        float edgeFade = smoothstep(0.98, 0.06, r);
         edgeFade = edgeFade * edgeFade * edgeFade;
 
-        float pulse = 0.88 + 0.12 * sin(uTime * 2.1 + cloud * 3.14);
-        float denseCore = exp(-r * r * 24.0) * 1.25;
-        float innerScatter = exp(-r * r * 7.2) * (0.58 + 0.34 * cloud);
-        float nebulaVeil = exp(-r * r * 3.1) * (0.20 + 0.34 * wisps * cloud);
+        float pulse = 0.88 + 0.12 * sin(uTime * 2.0 + cloud * 3.14);
+        float denseCore = exp(-r * r * 36.0) * 1.45;
+        float innerScatter = exp(-r * r * 9.5) * (0.64 + 0.36 * cloud);
+        float midBloom = exp(-r * r * 3.8) * (0.28 + 0.36 * wisps * cloud);
+        float outerVeil = exp(-r * r * 1.9) * (0.12 + 0.18 * cloud);
 
         float rayEnv = smoothstep(0.92, 0.0, r);
         rayEnv = rayEnv * rayEnv;
-        float starRays =
-          (exp(-abs(p.x) * 26.0) * exp(-abs(p.y) * 3.6) +
-           exp(-abs(p.y) * 26.0) * exp(-abs(p.x) * 3.6)) *
+        float mainRays =
+          (exp(-abs(p.x) * 32.0) * exp(-abs(p.y) * 3.8) +
+           exp(-abs(p.y) * 32.0) * exp(-abs(p.x) * 3.8)) *
           rayEnv *
-          0.62;
+          0.66;
 
-        vec3 hotWhite = vec3(1.55, 1.50, 1.42);
-        vec3 vividTone = mix(uColor * 1.24, vec3(1.0, 0.96, 0.92), 0.26);
-        vec3 deepNebula = uColor * 0.88;
+        vec2 diag = vec2(p.x + p.y, p.x - p.y) * 0.7071;
+        float diagRays =
+          (exp(-abs(diag.x) * 42.0) * exp(-abs(diag.y) * 6.5) +
+           exp(-abs(diag.y) * 42.0) * exp(-abs(diag.x) * 6.5)) *
+          rayEnv *
+          0.24;
+
+        vec3 hotWhite = vec3(1.60, 1.54, 1.44);
+        vec3 vividTone = mix(uColor * 1.28, vec3(1.0, 0.96, 0.92), 0.24);
+        vec3 deepNebula = uColor * 0.86;
 
         vec3 col = mix(deepNebula, vividTone, clamp(innerScatter + wisps * 0.28, 0.0, 1.0));
-        col = mix(col, hotWhite, clamp(denseCore * 0.72 + starRays * 0.38, 0.0, 1.0));
+        col = mix(col, hotWhite, clamp(denseCore * 0.76 + mainRays * 0.42, 0.0, 1.0));
 
-        float alpha = (denseCore + innerScatter + nebulaVeil + starRays) * edgeFade * pulse * uIntensity;
+        float alpha = (denseCore + innerScatter + midBloom + outerVeil + mainRays + diagRays) * edgeFade * pulse * uIntensity;
         if (alpha < 0.004) discard;
-        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.94));
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.95));
       }
     `,
   });
@@ -1326,22 +1338,22 @@ export function createProtostarCocoonMaterial(
       void main() {
         vec2 p = (vUv - 0.5) * 2.0;
         float r = length(p);
-        if (r < 0.14 || r >= 0.98) discard;
+        if (r >= 0.98) discard;
 
         float angle = atan(p.y, p.x);
         float uAngle = angle / 6.2831853 + 0.5;
-        vec4 n = texture2D(uNoiseTex, vec2(uAngle * 2.0 - r * 0.75 + uTime * 0.06, r * 1.1));
+        vec4 n = texture2D(uNoiseTex, vec2(uAngle * 2.0 - r * 0.75 + uTime * 0.06, r * 1.05));
 
-        float spiral = sin(angle * 2.0 - r * 11.0 + uTime * 1.6) * 0.5 + 0.5;
-        float cloud = mix(0.26, 1.0, spiral * 0.52 + n.r * 0.48);
+        float spiral = sin(angle * 2.0 - r * 10.0 + uTime * 1.55) * 0.5 + 0.5;
+        float cloud = mix(0.24, 1.0, spiral * 0.48 + n.r * 0.52);
 
-        float innerFeather = smoothstep(0.14, 0.34, r);
-        float outerFeather = pow(smoothstep(0.98, 0.24, r), 2.6);
+        float innerFeather = smoothstep(0.02, 0.28, r);
+        float outerFeather = pow(smoothstep(0.98, 0.16, r), 2.8);
 
-        vec3 col = mix(uColor * 0.92, vec3(1.0, 0.97, 0.92), clamp((1.0 - r) * 0.54 + n.g * 0.24, 0.0, 1.0));
-        float alpha = innerFeather * outerFeather * cloud * 0.58 * uIntensity;
-        if (alpha < 0.005) discard;
-        gl_FragColor = vec4(col * 1.12, clamp(alpha, 0.0, 0.85));
+        vec3 col = mix(uColor * 0.92, vec3(1.0, 0.97, 0.92), clamp((1.0 - r) * 0.56 + n.g * 0.22, 0.0, 1.0));
+        float alpha = innerFeather * outerFeather * cloud * 0.56 * uIntensity;
+        if (alpha < 0.004) discard;
+        gl_FragColor = vec4(col * 1.12, clamp(alpha, 0.0, 0.84));
       }
     `,
   });
@@ -1400,21 +1412,28 @@ export function createProtostarJetMaterial(
         float distFromCenter = abs(vUv.y - 0.5) * 2.0;
         if (distFromCenter >= 0.98) discard;
 
+        float xNorm = abs(vUv.x - 0.5) * 2.0;
+        if (xNorm >= 0.98) discard;
+
+        float beamHalfWidth = mix(0.14, 0.72, pow(distFromCenter, 1.15));
+        float xRatio = xNorm / max(0.08, beamHalfWidth);
+        float crossGauss = exp(-xRatio * xRatio * 3.2) * smoothstep(0.98, 0.42, xNorm);
+        if (crossGauss < 0.004) discard;
+
         float ndv = abs(dot(normalize(vNormal), normalize(vViewDir)));
-        float edgeSoft = pow(smoothstep(0.22, 0.96, ndv), 2.8);
-        if (edgeSoft < 0.005) discard;
+        float viewSoft = smoothstep(0.06, 0.52, ndv);
 
-        float baseFade = smoothstep(0.02, 0.22, distFromCenter);
-        float tipFade = pow(smoothstep(0.98, 0.14, distFromCenter), 2.5);
+        float baseFade = smoothstep(0.02, 0.20, distFromCenter);
+        float tipFade = pow(smoothstep(0.98, 0.10, distFromCenter), 2.5);
 
-        vec4 flowA = texture2D(uNoiseTex, vec2(vUv.x * 2.0, distFromCenter * 1.4 - uTime * 0.48));
-        vec4 flowB = texture2D(uNoiseTex, vec2(vUv.x * 3.0 + 0.35, distFromCenter * 2.4 - uTime * 0.72));
-        float mist = 0.34 + 0.66 * (flowA.r * 0.56 + flowB.g * 0.44);
+        vec4 flowA = texture2D(uNoiseTex, vec2(vUv.x * 1.8, distFromCenter * 1.4 - uTime * 0.46));
+        vec4 flowB = texture2D(uNoiseTex, vec2(vUv.x * 2.8 + 0.35, distFromCenter * 2.4 - uTime * 0.70));
+        float mist = 0.36 + 0.64 * (flowA.r * 0.56 + flowB.g * 0.44);
 
-        vec3 col = mix(uColor * 1.06, vec3(1.0, 0.98, 0.94), pow(1.0 - distFromCenter, 1.4) * 0.62);
-        float alpha = baseFade * tipFade * edgeSoft * mist * 0.62 * uIntensity;
-        if (alpha < 0.005) discard;
-        gl_FragColor = vec4(col * 1.24, clamp(alpha, 0.0, 0.80));
+        vec3 col = mix(uColor * 1.06, vec3(1.0, 0.98, 0.94), pow(1.0 - distFromCenter, 1.35) * 0.60 * crossGauss);
+        float alpha = baseFade * tipFade * crossGauss * viewSoft * mist * 0.58 * uIntensity;
+        if (alpha < 0.004) discard;
+        gl_FragColor = vec4(col * 1.22, clamp(alpha, 0.0, 0.78));
       }
     `,
   });
