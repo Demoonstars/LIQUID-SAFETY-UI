@@ -1,0 +1,189 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120" fill="none">
+  <style>
+    .su-orbit-cw {
+      transform-origin: 60px 60px;
+      animation: suSpin 18s linear infinite;
+    }
+    .su-orbit-ccw {
+      transform-origin: 60px 60px;
+      animation: suSpinRev 12s linear infinite;
+    }
+    .su-ticks {
+      transform-origin: 60px 60px;
+      animation: suSpin 42s linear infinite;
+    }
+    .su-core {
+      transform-origin: 60px 60px;
+      animation: suPulse 3.2s ease-in-out infinite;
+    }
+    @keyframes suSpin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+    @keyframes suSpinRev {
+      to {
+        transform: rotate(-360deg);
+      }
+    }
+    @keyframes suPulse {
+      0%,
+      100% {
+        transform: scale(0.93);
+        opacity: 0.9;
+      }
+      50% {
+        transform: scale(1.09);
+        opacity: 1;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .su-orbit-cw,
+      .su-orbit-ccw,
+      .su-ticks,
+      .su-core {
+        animation: none;
+      }
+    }
+  </style>
+
+  <defs>
+    <radialGradient id="su-bg" cx="50%" cy="50%" r="60%">
+      <stop offset="0%" stop-color="#162238" />
+      <stop offset="52%" stop-color="#0c1424" />
+      <stop offset="100%" stop-color="#070c17" />
+    </radialGradient>
+
+    <linearGradient id="su-rim" x1="18" y1="8" x2="104" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffe599" />
+      <stop offset="32%" stop-color="#f0b23a" />
+      <stop offset="62%" stop-color="#d9c68a" />
+      <stop offset="84%" stop-color="#72c7c8" />
+      <stop offset="100%" stop-color="#5cc4c0" />
+    </linearGradient>
+
+    <linearGradient id="su-inrim" x1="20" y1="16" x2="100" y2="106" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffe7a8" stop-opacity="0.34" />
+      <stop offset="55%" stop-color="#ffffff" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#64d2cc" stop-opacity="0.28" />
+    </linearGradient>
+
+    <linearGradient id="su-og" x1="27" y1="60" x2="93" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#48b8ff" stop-opacity="0.92" />
+      <stop offset="48%" stop-color="#f0b23a" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#ffd77a" stop-opacity="0.98" />
+    </linearGradient>
+
+    <linearGradient id="su-ot" x1="27" y1="60" x2="93" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#32d4be" stop-opacity="0.98" />
+      <stop offset="52%" stop-color="#4cc9c0" stop-opacity="0.82" />
+      <stop offset="100%" stop-color="#f46838" stop-opacity="0.95" />
+    </linearGradient>
+
+    <radialGradient id="su-cor" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fffaf0" stop-opacity="1" />
+      <stop offset="28%" stop-color="#ffd370" stop-opacity="0.92" />
+      <stop offset="56%" stop-color="#f08a24" stop-opacity="0.54" />
+      <stop offset="78%" stop-color="#d95c14" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#d95c14" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="su-core-grad" cx="45%" cy="45%" r="55%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="62%" stop-color="#fff4d6" />
+      <stop offset="100%" stop-color="#ffcb66" />
+    </radialGradient>
+
+    <radialGradient id="su-flr" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="1" />
+      <stop offset="58%" stop-color="#fff6de" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#ffd478" stop-opacity="0.45" />
+    </radialGradient>
+
+    <radialGradient id="su-hot" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#f0b23a" stop-opacity="0.9" />
+      <stop offset="50%" stop-color="#f0b23a" stop-opacity="0.32" />
+      <stop offset="100%" stop-color="#f0b23a" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="su-hfr" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#f46838" stop-opacity="0.9" />
+      <stop offset="50%" stop-color="#f46838" stop-opacity="0.32" />
+      <stop offset="100%" stop-color="#f46838" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="su-hel" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#48b8ff" stop-opacity="0.9" />
+      <stop offset="50%" stop-color="#48b8ff" stop-opacity="0.32" />
+      <stop offset="100%" stop-color="#48b8ff" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="su-had" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#32d4be" stop-opacity="0.9" />
+      <stop offset="50%" stop-color="#32d4be" stop-opacity="0.32" />
+      <stop offset="100%" stop-color="#32d4be" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="su-hcv" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#7c8eff" stop-opacity="0.9" />
+      <stop offset="50%" stop-color="#7c8eff" stop-opacity="0.32" />
+      <stop offset="100%" stop-color="#7c8eff" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="su-hpr" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#e05a9e" stop-opacity="0.9" />
+      <stop offset="50%" stop-color="#e05a9e" stop-opacity="0.32" />
+      <stop offset="100%" stop-color="#e05a9e" stop-opacity="0" />
+    </radialGradient>
+
+    <clipPath id="su-clip">
+      <path d="M60 8.5L104.5 25.5C104.5 67 92 94 60 111.5C28 94 15.5 67 15.5 25.5L60 8.5Z" />
+    </clipPath>
+  </defs>
+
+  <path d="M60 6L107 24C107 68 94 96 60 114C26 96 13 68 13 24L60 6Z" fill="url(#su-bg)" stroke="url(#su-rim)" stroke-width="4" stroke-linejoin="round" />
+
+  <g clip-path="url(#su-clip)">
+    <path d="M60 12.5L100.5 28C100.5 65.5 89 90.5 60 107C31 90.5 19.5 65.5 19.5 28L60 12.5Z" fill="none" stroke="url(#su-inrim)" stroke-width="1.15" stroke-linejoin="round" />
+
+    <circle cx="60" cy="60" r="29" fill="url(#su-cor)" />
+
+    <g class="su-ticks">
+      <circle cx="60" cy="60" r="32" stroke="#c8ddff" stroke-opacity="0.14" stroke-width="1" />
+      <circle cx="60" cy="28" r="9.5" fill="url(#su-hcv)" />
+      <circle cx="60" cy="28" r="3.9" fill="#7c8eff" />
+      <circle cx="58.9" cy="26.9" r="1.2" fill="#eef1ff" />
+
+      <circle cx="60" cy="92" r="9.5" fill="url(#su-hpr)" />
+      <circle cx="60" cy="92" r="3.9" fill="#e05a9e" />
+      <circle cx="58.9" cy="90.9" r="1.2" fill="#ffe6f3" />
+    </g>
+
+    <g class="su-orbit-cw">
+      <g transform="rotate(-26 60 60)">
+        <ellipse cx="60" cy="60" rx="33" ry="15.5" stroke="url(#su-og)" stroke-width="2" />
+        <circle cx="93" cy="60" r="10" fill="url(#su-hot)" />
+        <circle cx="93" cy="60" r="4.1" fill="#f0b23a" />
+        <circle cx="91.8" cy="58.8" r="1.25" fill="#fff8e0" />
+
+        <circle cx="27" cy="60" r="10" fill="url(#su-hel)" />
+        <circle cx="27" cy="60" r="4.1" fill="#48b8ff" />
+        <circle cx="25.8" cy="58.8" r="1.25" fill="#eaf8ff" />
+      </g>
+    </g>
+
+    <g class="su-orbit-ccw">
+      <g transform="rotate(28 60 60)">
+        <ellipse cx="60" cy="60" rx="33" ry="15.5" stroke="url(#su-ot)" stroke-width="2" />
+        <circle cx="27" cy="60" r="10" fill="url(#su-had)" />
+        <circle cx="27" cy="60" r="4.1" fill="#32d4be" />
+        <circle cx="25.8" cy="58.8" r="1.25" fill="#e6fffa" />
+
+        <circle cx="93" cy="60" r="10" fill="url(#su-hfr)" />
+        <circle cx="93" cy="60" r="4.1" fill="#f46838" />
+        <circle cx="91.8" cy="58.8" r="1.25" fill="#ffece4" />
+      </g>
+    </g>
+
+    <g class="su-core">
+      <path d="M60 36L63.4 56.6L84 60L63.4 63.4L60 84L56.6 63.4L36 60L56.6 56.6Z" fill="url(#su-flr)" />
+      <circle cx="60" cy="60" r="10.2" fill="url(#su-core-grad)" />
+      <circle cx="60" cy="60" r="5.6" fill="#ffffff" />
+    </g>
+  </g>
+</svg>
