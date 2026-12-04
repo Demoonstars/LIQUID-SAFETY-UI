@@ -39,6 +39,7 @@
   --world-electrical: #48b8ff;
   --world-life: #32d4be;
   --world-resilience: #7c8eff;
+  --world-process: #e05a9e;
 
   --status-success: #4cc98d;
   --status-warning: #f0ba4e;
@@ -99,6 +100,11 @@
 [data-world='resilience'] {
   --accent-primary: var(--world-resilience);
   --accent-primary-hover: #a0adff;
+}
+
+[data-world='process'] {
+  --accent-primary: var(--world-process);
+  --accent-primary-hover: #f082ba;
 }
 
 [data-focus-mode='true'] {
