@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useAppState } from '@/core/state/AppStateContext';
-import { getLessonBySlugs } from '@/courses/catalog';
+import { getLessonById, getLessonBySlugs } from '@/courses/catalog';
 
-const TOC_ITEMS = [
+const BASE_TOC_ITEMS = [
   { id: 'sec-goal', label: '1. Учебная цель' },
   { id: 'sec-explain', label: '2. Теоретическая основа' },
   { id: 'sec-demo', label: '3. Алгоритм действий' },
@@ -20,10 +20,34 @@ export function LessonPage() {
   const { snapshot, effective, upsertLessonProgress, updatePreferences } = useAppState();
   const [selectedOption, setSelectedOption] = useState<string>('');
   const [checked, setChecked] = useState(false);
+  const [mobileTocOpen, setMobileTocOpen] = useState(false);
 
   const lesson = found?.lesson;
   const course = found?.course;
   const existingProgress = lesson ? snapshot.lessons[lesson.id] : undefined;
+
+  const tocItems = useMemo(
+    () =>
+      BASE_TOC_ITEMS.filter(
+        (item) => item.id !== 'sec-org' || Boolean(lesson?.organizationScopeNote),
+      ),
+    [lesson?.organizationScopeNote],
+  );
+
+  const nextLesson = useMemo(() => {
+    if (!course || !lesson) return null;
+    const allIds = course.modules.flatMap((mod) => mod.lessonIds);
+    const idx = allIds.indexOf(lesson.id);
+    if (idx === -1 || idx + 1 >= allIds.length) return null;
+    const nextId = allIds[idx + 1];
+    return nextId ? getLessonById(nextId) ?? null : null;
+  }, [course, lesson]);
+
+  useEffect(() => {
+    setSelectedOption('');
+    setChecked(false);
+    setMobileTocOpen(false);
+  }, [lesson?.id]);
 
   useEffect(() => {
     if (!lesson || existingProgress) return;
@@ -51,9 +75,29 @@ export function LessonPage() {
   const isCorrect = selectedOption === lesson.selfCheck.correctOptionId;
 
   const scrollToSection = (sectionId: string) => {
-    document.getElementById(sectionId)?.scrollIntoView({
+    setMobileTocOpen(false);
+    const section = document.getElementById(sectionId);
+    if (!section) return;
+
+    const headerHeight =
+      document.querySelector('header.app-header')?.getBoundingClientRect().height ?? 76;
+    const targetTop = Math.max(
+      0,
+      section.getBoundingClientRect().top + window.scrollY - headerHeight - 16,
+    );
+
+    window.scrollTo({
+      top: targetTop,
       behavior: effective.reducedMotion ? 'auto' : 'smooth',
     });
+
+    const heading = section.querySelector<HTMLElement>('h2, strong');
+    if (heading) {
+      heading.setAttribute('tabindex', '-1');
+      heading.focus({ preventScroll: true });
+    } else {
+      section.focus({ preventScroll: true });
+    }
   };
 
   const handleSelfCheckSubmit = () => {
@@ -80,12 +124,17 @@ export function LessonPage() {
     });
   };
 
+  const primarySimulatorId = course.simulatorIds[0];
+
   return (
     <div className="lesson-layout">
-      <aside className="reading-surface lesson-toc no-print" aria-label="Оглавление урока">
+      <aside
+        className="reading-surface lesson-toc lesson-toc-desktop no-print"
+        aria-label="Оглавление урока"
+      >
         <strong style={{ display: 'block', marginBottom: '12px' }}>Оглавление урока</strong>
         <ul className="toc-list">
-          {TOC_ITEMS.map((item) => (
+          {tocItems.map((item) => (
             <li key={item.id}>
               <button
                 type="button"
@@ -123,21 +172,83 @@ export function LessonPage() {
 
       <article className="reading-surface stack-lg">
         <header className="stack-md">
-          <div className="btn-row">
+          <div className="btn-row" style={{ alignItems: 'center' }}>
             <span className="badge">Урок · v{lesson.lessonVersion}</span>
             <span className={existingProgress?.status === 'completed' ? 'badge badge-ok' : 'badge'}>
               {existingProgress?.status === 'completed' ? 'Освоен' : 'В процессе'}
             </span>
+            <button
+              type="button"
+              className="btn btn-ghost lesson-header-bookmark no-print"
+              onClick={handleToggleBookmark}
+            >
+              {existingProgress?.bookmarked ? 'В закладках ★' : 'В закладки ☆'}
+            </button>
           </div>
           <h1 style={{ margin: 0 }}>{lesson.title}</h1>
+
+          <div className="lesson-toc-mobile no-print">
+            <button
+              type="button"
+              className="btn btn-ghost lesson-toc-toggle"
+              aria-expanded={mobileTocOpen}
+              aria-controls="mobile-lesson-toc-panel"
+              onClick={() => setMobileTocOpen((prev) => !prev)}
+            >
+              <span>Оглавление и действия ({tocItems.length} разделов)</span>
+              <span aria-hidden="true">{mobileTocOpen ? '▲' : '▼'}</span>
+            </button>
+
+            {mobileTocOpen && (
+              <div id="mobile-lesson-toc-panel" className="lesson-toc-mobile-panel stack-md">
+                <ul className="toc-list">
+                  {tocItems.map((item) => (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        className="toc-btn"
+                        onClick={() => scrollToSection(item.id)}
+                      >
+                        {item.label}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <div className="btn-row">
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    aria-pressed={snapshot.preferences.focusMode}
+                    onClick={() =>
+                      void updatePreferences({ focusMode: !snapshot.preferences.focusMode })
+                    }
+                  >
+                    {snapshot.preferences.focusMode
+                      ? 'Выйти из спокойного чтения'
+                      : 'Спокойное чтение'}
+                  </button>
+                  <button type="button" className="btn btn-ghost" onClick={() => window.print()}>
+                    Печать
+                  </button>
+                  <Link to={`/courses/${course.slug}`} className="btn">
+                    К программе курса
+                  </Link>
+                </div>
+              </div>
+            )}
+          </div>
         </header>
 
-        <section id="sec-goal" className="reading-prose">
+        <section id="sec-goal" tabIndex={-1} className="reading-prose lesson-anchor-target">
           <h2>1. Учебная цель</h2>
           <p>{lesson.learningObjective}</p>
         </section>
 
-        <section id="sec-explain" className="reading-prose stack-md">
+        <section
+          id="sec-explain"
+          tabIndex={-1}
+          className="reading-prose stack-md lesson-anchor-target"
+        >
           <h2>2. Теоретическая основа</h2>
           {lesson.explanation.map((block) => (
             <div key={block.heading}>
@@ -149,7 +260,7 @@ export function LessonPage() {
           ))}
         </section>
 
-        <section id="sec-demo" className="panel reading-prose">
+        <section id="sec-demo" tabIndex={-1} className="panel reading-prose lesson-anchor-target">
           <h2 style={{ margin: 0 }}>3. {lesson.demonstration.title}</h2>
           <ol style={{ margin: 0, paddingLeft: '1.3rem' }}>
             {lesson.demonstration.steps.map((step) => (
@@ -163,7 +274,11 @@ export function LessonPage() {
           </p>
         </section>
 
-        <section id="sec-mistake" className="panel reading-prose">
+        <section
+          id="sec-mistake"
+          tabIndex={-1}
+          className="panel reading-prose lesson-anchor-target"
+        >
           <h2 style={{ margin: 0 }}>4. Типичная ошибка</h2>
           <p style={{ margin: 0 }}>
             <strong>Заблуждение:</strong> {lesson.commonMistake.myth}
@@ -176,7 +291,7 @@ export function LessonPage() {
           </p>
         </section>
 
-        <section id="sec-case" className="panel reading-prose">
+        <section id="sec-case" tabIndex={-1} className="panel reading-prose lesson-anchor-target">
           <h2 style={{ margin: 0 }}>5. Разбор производственной ситуации</h2>
           <p style={{ margin: 0 }}>
             <strong>Ситуация:</strong> {lesson.practicalCase.situation}
@@ -190,7 +305,11 @@ export function LessonPage() {
         </section>
 
         {lesson.organizationScopeNote && (
-          <section id="sec-org" className="org-scope-callout reading-prose">
+          <section
+            id="sec-org"
+            tabIndex={-1}
+            className="org-scope-callout reading-prose lesson-anchor-target"
+          >
             <strong style={{ color: 'var(--accent-primary)' }}>
               6. Особенности вашей организации и рабочего места
             </strong>
@@ -198,7 +317,11 @@ export function LessonPage() {
           </section>
         )}
 
-        <section id="sec-check" className="panel reading-prose no-print">
+        <section
+          id="sec-check"
+          tabIndex={-1}
+          className="panel reading-prose no-print lesson-anchor-target"
+        >
           <h2 style={{ margin: 0 }}>7. Самопроверка</h2>
           <p style={{ margin: 0 }}>{lesson.selfCheck.prompt}</p>
           <div className="stack-md" role="radiogroup" aria-label="Варианты ответа">
@@ -242,7 +365,7 @@ export function LessonPage() {
           )}
         </section>
 
-        <section id="sec-summary" className="reading-prose">
+        <section id="sec-summary" tabIndex={-1} className="reading-prose lesson-anchor-target">
           <h2>8. Краткая памятка</h2>
           <ul>
             {lesson.keyTakeaways.map((item) => (
@@ -252,13 +375,26 @@ export function LessonPage() {
         </section>
 
         <div className="btn-row no-print">
+          {nextLesson && (
+            <Link
+              to={`/courses/${course.slug}/lessons/${nextLesson.slug}`}
+              className="btn btn-primary"
+            >
+              Следующий урок: {nextLesson.title} →
+            </Link>
+          )}
+          {primarySimulatorId && (
+            <Link
+              to={`/simulators/${primarySimulatorId}`}
+              className={nextLesson ? 'btn' : 'btn btn-primary'}
+            >
+              Закрепить в тренажёре →
+            </Link>
+          )}
           <Link
-            to={`/simulators/${course.simulatorIds[0] ?? 'sim-ot-zone-check'}`}
-            className="btn btn-primary"
+            to={`/tests/${course.assessmentId}`}
+            className={!nextLesson && !primarySimulatorId ? 'btn btn-primary' : 'btn'}
           >
-            Закрепить в тренажёре →
-          </Link>
-          <Link to={`/tests/${course.assessmentId}`} className="btn">
             Перейти к тестированию
           </Link>
         </div>
