@@ -2798,7 +2798,9 @@ dialog.fullscreen-menu[open] .menu-nav li {
   .section-bar {
     padding: 14px 16px;
   }
-  .direction-card-head {
+  .program-card .direction-card-head,
+  .bridge-card .direction-card-head,
+  .reading-surface .direction-card-head {
     flex-wrap: wrap;
   }
   .role-filter-btn {
