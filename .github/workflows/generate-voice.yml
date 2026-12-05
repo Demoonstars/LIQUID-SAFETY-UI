@@ -69,12 +69,12 @@ jobs:
           VOICE_FORCE: ${{ inputs.force }}
           VOICE_ONLY: ${{ inputs.only }}
         run: |
-          args=(--voice "$VOICE_NAME" --rate "$VOICE_RATE")
+          args=("--voice=$VOICE_NAME" "--rate=$VOICE_RATE")
           if [ "$VOICE_FORCE" = "true" ]; then
             args+=(--force)
           fi
           if [ -n "$VOICE_ONLY" ]; then
-            args+=(--only "$VOICE_ONLY")
+            args+=("--only=$VOICE_ONLY")
           fi
           python scripts/generate_voiceovers.py "${args[@]}"
 
