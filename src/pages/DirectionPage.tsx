@@ -1,5 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { voiceNarrator } from '@/audio/voiceNarrator';
+import { VoiceReadButton } from '@/components/VoiceReadButton';
 import { useAppState } from '@/core/state/AppStateContext';
 import { experienceBus } from '@/core/state/experienceBus';
 import { getCoursesByDirection, getDirectionBySlug, getNormativeRefs } from '@/courses/catalog';
@@ -198,12 +200,34 @@ const LEARNING_ROUTE_STEPS = [
   },
 ] as const;
 
+const FIRST_AID_BRIDGE_TEXT =
+  'Обучение оказанию первой помощи пострадавшим. Обучение первой помощи входит в систему подготовки по ПП РФ № 2464 (объём не менее 8 часов, не менее 50% — очная практика на тренажёрах, периодичность 1 раз в 3 года), а также регулируется ст. 31 ФЗ № 323-ФЗ и Приказом Минздрава РФ № 220н. Обязательно для работников рабочих профессий, водителей, лиц, проводящих инструктажи, членов комиссий по ОТ и вновь принятых сотрудников без стажа. На платформе оно вынесено в отдельное направление, чтобы не смешивать медицинские алгоритмы с регламентами СУОТ.';
+
+const LEGAL_SCOPE_TEXT =
+  'Важно: дистанционная подготовка и обязательная очная практика по пункту 66 Правил № 2464. Платформа предназначена для изучения теоретических требований, разбора типовых ошибок, отработки последовательности действий в тренажёре и самопроверки знаний. В соответствии с Постановлением Правительства РФ № 2464 в редакции ПП РФ № 805 от 30.06.2026 практические занятия по применению СИЗ, отработке безопасных приёмов работ, оказанию первой помощи и стажировка на рабочем месте проводятся исключительно очно с использованием реальных средств защиты и оборудования. Конкретный перечень программ для вашей должности утверждается локальными актами работодателя.';
+
+function buildProgramSpeechText(program: OtProgramSpec): string {
+  return [
+    `${program.title}.`,
+    `Для чего нужна программа: ${program.purpose}`,
+    `Кто обязан проходить: ${program.whoMustTake}`,
+    `Важные требования и исключения: ${program.keyNote}`,
+    `Объём: ${program.hours}. Периодичность: ${program.periodicity}. Практическая часть: ${program.practice}.`,
+  ].join(' ');
+}
+
 export function DirectionPage() {
   const { directionSlug = '' } = useParams();
   const direction = getDirectionBySlug(directionSlug);
   const firstAidDirection = getDirectionBySlug('first-aid');
   const { effective } = useAppState();
   const [selectedRole, setSelectedRole] = useState<RoleFilterId>('all');
+
+  useEffect(() => {
+    return () => {
+      voiceNarrator.stop();
+    };
+  }, [directionSlug]);
 
   if (!direction || !direction.isEnabled) {
     return (
@@ -230,6 +254,8 @@ export function DirectionPage() {
       ? OT_PROGRAMS
       : OT_PROGRAMS.filter((program) => program.roles.includes(selectedRole));
 
+  const directionIntroSpeech = `${direction.title}. ${direction.summary} Обучение по охране труда в Российской Федерации строится по модульному принципу: набор программ зависит от должности, результатов СОУТ, оценки профессиональных рисков и выполняемых работ повышенной опасности.`;
+
   return (
     <div className="stack-lg">
       {effective.webglEnabled && (
@@ -237,9 +263,7 @@ export function DirectionPage() {
           className="stage-viewport-window no-print"
           aria-label={`Интерактивная сцена направления ${direction.title}`}
         >
-          <span className="stage-viewport-badge">
-            Кабинет ОТ · 3D
-          </span>
+          <span className="stage-viewport-badge">Кабинет ОТ · 3D</span>
         </div>
       )}
 
@@ -254,7 +278,16 @@ export function DirectionPage() {
           </span>
           <span className="badge">ПП РФ № 2464 (ред. № 805 от 30.06.2026)</span>
         </div>
-        <h1 style={{ margin: 0 }}>{direction.title}</h1>
+        <div className="section-voice-head">
+          <h1 style={{ margin: 0 }}>{direction.title}</h1>
+          <VoiceReadButton
+            clipId={`dir__${direction.id}__intro`}
+            text={directionIntroSpeech}
+            label="Озвучить обзор"
+            ariaLabel={`Озвучить обзор направления ${direction.title}`}
+            compact
+          />
+        </div>
         <p className="muted reading-prose" style={{ margin: 0 }}>
           {direction.summary} Обучение по охране труда в Российской Федерации строится по модульному
           принципу: набор программ зависит от должности, результатов СОУТ, оценки профессиональных
@@ -312,14 +345,20 @@ export function DirectionPage() {
               Нажмите на роль, чтобы оставить только те виды обучения, которые касаются вашей работы.
             </span>
           </div>
-          <div className="role-filter-row" role="group" aria-label="Фильтр программ по категории сотрудника">
+          <div
+            className="role-filter-row"
+            role="group"
+            aria-label="Фильтр программ по категории сотрудника"
+          >
             {ROLE_FILTERS.map((role) => {
               const isSelected = selectedRole === role.id;
               return (
                 <button
                   key={role.id}
                   type="button"
-                  className={isSelected ? 'btn role-filter-btn is-active' : 'btn btn-ghost role-filter-btn'}
+                  className={
+                    isSelected ? 'btn role-filter-btn is-active' : 'btn btn-ghost role-filter-btn'
+                  }
                   aria-pressed={isSelected}
                   onClick={() => {
                     experienceBus.emit('uiSound', 'click');
@@ -356,7 +395,15 @@ export function DirectionPage() {
               </div>
 
               <div className="program-card-title-block">
-                <h3 className="direction-card-title">{program.title}</h3>
+                <div className="section-voice-head">
+                  <h3 className="direction-card-title">{program.title}</h3>
+                  <VoiceReadButton
+                    clipId={`ot-program__${program.id}`}
+                    text={buildProgramSpeechText(program)}
+                    ariaLabel={`Озвучить описание программы: ${program.title}`}
+                    compact
+                  />
+                </div>
                 <span className="program-legal-ref">{program.legalBasis}</span>
               </div>
 
@@ -444,9 +491,17 @@ export function DirectionPage() {
                 {firstAidDirection?.isEnabled ? 'Открыто' : 'Отдельное направление · Скоро'}
               </span>
             </div>
-            <h3 className="direction-card-title">
-              Обучение оказанию первой помощи пострадавшим
-            </h3>
+            <div className="section-voice-head">
+              <h3 className="direction-card-title">
+                Обучение оказанию первой помощи пострадавшим
+              </h3>
+              <VoiceReadButton
+                clipId="ot-bridge__first-aid"
+                text={FIRST_AID_BRIDGE_TEXT}
+                ariaLabel="Озвучить блок: Обучение оказанию первой помощи пострадавшим"
+                compact
+              />
+            </div>
             <p className="muted" style={{ margin: 0, lineHeight: 1.6 }}>
               Обучение первой помощи входит в систему подготовки по ПП РФ № 2464 (объём не менее 8
               часов, не менее 50% — очная практика на тренажёрах, периодичность 1 раз в 3 года), а
@@ -543,9 +598,17 @@ export function DirectionPage() {
 
       <section className="reading-surface stack-md" aria-labelledby="legal-scope-heading">
         <div className="org-scope-callout">
-          <strong id="legal-scope-heading">
-            Важно: дистанционная подготовка и обязательная очная практика (п. 66 Правил № 2464)
-          </strong>
+          <div className="section-voice-head">
+            <strong id="legal-scope-heading">
+              Важно: дистанционная подготовка и обязательная очная практика (п. 66 Правил № 2464)
+            </strong>
+            <VoiceReadButton
+              clipId="ot-legal__pp2464"
+              text={LEGAL_SCOPE_TEXT}
+              ariaLabel="Озвучить разъяснение о дистанционной подготовке и очной практике"
+              compact
+            />
+          </div>
           <p className="muted" style={{ margin: 0, lineHeight: 1.6 }}>
             Платформа предназначена для изучения теоретических требований, разбора типовых ошибок,
             отработки последовательности действий в тренажёре и самопроверки знаний. В соответствии с
