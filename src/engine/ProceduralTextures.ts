@@ -104,7 +104,7 @@ export function createDarkWoodTextures(size = 512): PbrTextureSet {
   aCtx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#808080';
   bCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = '#7c7c7c';
+  rCtx.fillStyle = '#888888';
   rCtx.fillRect(0, 0, size, size);
 
   let seed = 7711;
@@ -158,7 +158,7 @@ export function createDarkWoodTextures(size = 512): PbrTextureSet {
     bCtx.lineWidth = lw * 0.85;
     traceWave(bCtx, 16);
 
-    rCtx.strokeStyle = light ? 'rgba(88,88,88,0.26)' : 'rgba(168,168,168,0.3)';
+    rCtx.strokeStyle = light ? 'rgba(98,98,98,0.26)' : 'rgba(172,172,172,0.3)';
     rCtx.lineWidth = lw * 1.1;
     traceWave(rCtx, 16);
   }
@@ -201,7 +201,7 @@ export function createLeatherTextures(size = 256): PbrTextureSet {
   aCtx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#747474';
   bCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = '#989898';
+  rCtx.fillStyle = '#a4a4a4';
   rCtx.fillRect(0, 0, size, size);
 
   let seed = 9137;
@@ -226,7 +226,7 @@ export function createLeatherTextures(size = 256): PbrTextureSet {
     bCtx.arc(x, y, r * 0.85, 0, Math.PI * 2);
     bCtx.fill();
 
-    const rv = Math.floor(114 + rand() * 44);
+    const rv = Math.floor(124 + rand() * 44);
     rCtx.fillStyle = `rgba(${rv}, ${rv}, ${rv}, 0.36)`;
     rCtx.beginPath();
     rCtx.arc(x, y, r, 0, Math.PI * 2);
@@ -264,55 +264,79 @@ export function createLeatherTextures(size = 256): PbrTextureSet {
 }
 
 /**
- * Белая защитная каска ИТР/СОТ из ABS-пластика со следами реальной эксплуатации:
- * микрошагрень, лёгкая запылённость у жёлоба, мелкие тёмные потёртости и царапины.
+ * Белая защитная каска ИТР/СОТ (планарная верхняя развёртка без полярных растяжек):
+ * (0.5, 0.5) — центр макушки, низ (v -> 1) — лобовой щиток и козырёк, края — водоотводный жёлоб.
  */
 export function createHelmetTextures(size = 512): PbrTextureSet {
   const [albedoCanvas, aCtx] = createCanvas(size);
   const [bumpCanvas, bCtx] = createCanvas(size);
   const [roughCanvas, rCtx] = createCanvas(size);
 
-  // Тёплый технический белый ABS (без кислотной стерильности)
-  const baseGrad = aCtx.createLinearGradient(0, 0, 0, size);
-  baseGrad.addColorStop(0, '#f0eee8');
-  baseGrad.addColorStop(0.58, '#e8e5dd');
-  baseGrad.addColorStop(0.84, '#ded9ce');
-  baseGrad.addColorStop(1, '#cfc8ba');
-  aCtx.fillStyle = baseGrad;
+  const cx = size * 0.5;
+  const cy = size * 0.46;
+
+  // Базовый матово-сатиновый белый HDPE-пластик с лёгким естественным потемнением к жёлобу
+  const shellGrad = aCtx.createRadialGradient(cx, cy, size * 0.04, cx, cy, size * 0.54);
+  shellGrad.addColorStop(0, '#eae7df');
+  shellGrad.addColorStop(0.55, '#e2ded5');
+  shellGrad.addColorStop(0.8, '#d4cec2');
+  shellGrad.addColorStop(1, '#c2bab0');
+  aCtx.fillStyle = shellGrad;
   aCtx.fillRect(0, 0, size, size);
 
   bCtx.fillStyle = '#808080';
   bCtx.fillRect(0, 0, size, size);
 
-  const roughGrad = rCtx.createLinearGradient(0, 0, 0, size);
-  roughGrad.addColorStop(0, '#5a5a5a');
-  roughGrad.addColorStop(0.74, '#666666');
-  roughGrad.addColorStop(1, '#9c9c9c');
+  const roughGrad = rCtx.createRadialGradient(cx, cy, size * 0.05, cx, cy, size * 0.54);
+  roughGrad.addColorStop(0, '#787878');
+  roughGrad.addColorStop(0.65, '#8a8a8a');
+  roughGrad.addColorStop(1, '#b8b8b8');
   rCtx.fillStyle = roughGrad;
   rCtx.fillRect(0, 0, size, size);
 
-  let seed = 5527;
+  let seed = 6743;
   const rand = () => {
     seed = (seed * 16807) % 2147483647;
     return (seed - 1) / 2147483646;
   };
 
-  // Мягкие облачка рабочей запылённости и следы от рук / перчаток
-  for (let i = 0; i < 95; i += 1) {
-    const x = rand() * size;
-    const y = size * (0.28 + Math.pow(rand(), 0.72) * 0.72);
-    const rx = 14 + rand() * 38;
-    const ry = 8 + rand() * 24;
-    const rot = rand() * Math.PI;
-    const alpha = 0.03 + rand() * 0.065;
+  // Тонкая тень и пылевой налёт вдоль V-образных канавок гребня (усиливают 3D-рельеф)
+  const drawRidgeGrooveShadow = (sign: -1 | 1) => {
+    aCtx.strokeStyle = 'rgba(108, 102, 92, 0.24)';
+    aCtx.lineWidth = size * 0.018;
+    aCtx.lineCap = 'round';
+    aCtx.beginPath();
+    aCtx.moveTo(cx + sign * size * 0.055, size * 0.67);
+    aCtx.quadraticCurveTo(cx + sign * size * 0.095, size * 0.45, cx + sign * size * 0.125, size * 0.16);
+    aCtx.stroke();
+
+    rCtx.strokeStyle = 'rgba(178, 178, 178, 0.42)';
+    rCtx.lineWidth = size * 0.022;
+    rCtx.beginPath();
+    rCtx.moveTo(cx + sign * size * 0.055, size * 0.67);
+    rCtx.quadraticCurveTo(cx + sign * size * 0.095, size * 0.45, cx + sign * size * 0.125, size * 0.16);
+    rCtx.stroke();
+  };
+  drawRidgeGrooveShadow(-1);
+  drawRidgeGrooveShadow(1);
+
+  // Мягкая рабочая запылённость и следы перчаток по бокам и на козырьке
+  for (let i = 0; i < 85; i += 1) {
+    const ang = rand() * Math.PI * 2;
+    const dist = size * (0.14 + Math.pow(rand(), 0.7) * 0.34);
+    const x = cx + Math.cos(ang) * dist;
+    const y = cy + Math.sin(ang) * dist * 1.12;
+    const rx = 10 + rand() * 34;
+    const ry = 7 + rand() * 22;
+    const alpha = 0.03 + rand() * 0.055;
 
     aCtx.save();
     aCtx.translate(x, y);
-    aCtx.rotate(rot);
+    aCtx.rotate(rand() * Math.PI);
     const g = aCtx.createRadialGradient(0, 0, 0, 0, 0, rx);
-    g.addColorStop(0, `rgba(104, 96, 84, ${alpha})`);
-    g.addColorStop(0.65, `rgba(124, 116, 102, ${alpha * 0.45})`);
-    g.addColorStop(1, 'rgba(124, 116, 102, 0)');
+    g.addColorStop(0, `rgba(96, 89, 78, ${alpha})`);
+    g.addColorStop(0.6, `rgba(116, 108, 96, ${alpha * 0.45})`);
+    g.addColorStop(1, 'rgba(116, 108, 96, 0)');
     aCtx.fillStyle = g;
     aCtx.scale(1, ry / rx);
     aCtx.beginPath();
@@ -320,66 +344,49 @@ export function createHelmetTextures(size = 512): PbrTextureSet {
     aCtx.fill();
     aCtx.restore();
 
-    rCtx.fillStyle = `rgba(170, 170, 170, ${alpha * 1.6})`;
+    rCtx.fillStyle = `rgba(182, 182, 182, ${alpha * 1.8})`;
     rCtx.beginPath();
     rCtx.arc(x, y, rx * 0.65, 0, Math.PI * 2);
     rCtx.fill();
   }
 
-  // Тонкая микрошагрень литого ABS-пластика
-  for (let i = 0; i < 3400; i += 1) {
+  // Мелкая шагрень формованного HDPE
+  for (let i = 0; i < 3600; i += 1) {
     const x = rand() * size;
     const y = rand() * size;
-    const s = 0.9 + rand() * 1.6;
+    const s = 0.8 + rand() * 1.5;
     const bv = Math.floor(114 + rand() * 28);
     bCtx.fillStyle = `rgba(${bv},${bv},${bv},0.28)`;
     bCtx.fillRect(x, y, s, s);
-
-    if (rand() > 0.7) {
-      const rv = Math.floor(78 + rand() * 38);
-      rCtx.fillStyle = `rgba(${rv},${rv},${rv},0.2)`;
-      rCtx.fillRect(x, y, s * 1.4, s * 1.4);
-    }
   }
 
-  // Более плотная пыль и потёртость у кромки водоотводного жёлоба
-  for (let i = 0; i < 160; i += 1) {
-    const x = rand() * size;
-    const y = size * (0.8 + rand() * 0.2);
-    const r = 3 + rand() * 10;
-    aCtx.fillStyle = `rgba(88, 82, 74, ${0.05 + rand() * 0.08})`;
-    aCtx.beginPath();
-    aCtx.arc(x, y, r, 0, Math.PI * 2);
-    aCtx.fill();
-  }
-
-  // Тёмные потёртости от прикосновения к металлу/бетону (характерные полосы на белой каске)
-  for (let i = 0; i < 34; i += 1) {
-    const x = rand() * size;
-    const y = size * (0.14 + rand() * 0.74);
-    const len = 10 + rand() * 34;
-    const ang = (rand() - 0.5) * 1.4;
+  // Характерные тёмно-серые полосы-потёртости на гребне и боках каски
+  for (let i = 0; i < 28; i += 1) {
+    const x = cx + (rand() - 0.5) * size * 0.62;
+    const y = cy + (rand() - 0.45) * size * 0.68;
+    const len = 10 + rand() * 30;
+    const ang = (rand() - 0.5) * 1.8;
     const x2 = x + Math.cos(ang) * len;
     const y2 = y + Math.sin(ang) * len;
-    const dark = rand() > 0.35;
 
-    aCtx.strokeStyle = dark
-      ? `rgba(74, 72, 68, ${0.14 + rand() * 0.22})`
-      : `rgba(128, 114, 96, ${0.14 + rand() * 0.18})`;
-    aCtx.lineWidth = 1.4 + rand() * 2.8;
+    aCtx.strokeStyle =
+      rand() > 0.35
+        ? `rgba(74, 72, 68, ${0.15 + rand() * 0.22})`
+        : `rgba(122, 108, 90, ${0.14 + rand() * 0.18})`;
+    aCtx.lineWidth = 1.2 + rand() * 2.4;
     aCtx.lineCap = 'round';
     aCtx.beginPath();
     aCtx.moveTo(x, y);
     aCtx.quadraticCurveTo(
-      (x + x2) * 0.5 + (rand() - 0.5) * 6,
-      (y + y2) * 0.5 + (rand() - 0.5) * 6,
+      (x + x2) * 0.5 + (rand() - 0.5) * 5,
+      (y + y2) * 0.5 + (rand() - 0.5) * 5,
       x2,
       y2,
     );
     aCtx.stroke();
 
-    rCtx.strokeStyle = 'rgba(205, 205, 205, 0.52)';
-    rCtx.lineWidth = 2.4 + rand() * 2.4;
+    rCtx.strokeStyle = 'rgba(210, 210, 210, 0.58)';
+    rCtx.lineWidth = 2.6 + rand() * 2.0;
     rCtx.lineCap = 'round';
     rCtx.beginPath();
     rCtx.moveTo(x, y);
@@ -387,80 +394,88 @@ export function createHelmetTextures(size = 512): PbrTextureSet {
     rCtx.stroke();
   }
 
-  // Острые мелкие царапины и сколы лака (вмятина в bump + шероховатость)
-  for (let i = 0; i < 52; i += 1) {
-    const x = rand() * size;
-    const y = size * (0.12 + rand() * 0.78);
-    const len = 8 + rand() * 28;
+  // Тонкие острые царапины (в bump + roughness + albedo)
+  for (let i = 0; i < 48; i += 1) {
+    const x = cx + (rand() - 0.5) * size * 0.66;
+    const y = cy + (rand() - 0.45) * size * 0.72;
+    const len = 7 + rand() * 24;
     const ang = rand() * Math.PI;
     const x2 = x + Math.cos(ang) * len;
     const y2 = y + Math.sin(ang) * len;
 
-    aCtx.strokeStyle = `rgba(92, 88, 82, ${0.22 + rand() * 0.28})`;
-    aCtx.lineWidth = 0.7 + rand() * 0.9;
+    aCtx.strokeStyle = `rgba(88, 84, 78, ${0.22 + rand() * 0.26})`;
+    aCtx.lineWidth = 0.75 + rand() * 0.7;
     aCtx.beginPath();
     aCtx.moveTo(x, y);
     aCtx.lineTo(x2, y2);
     aCtx.stroke();
 
-    aCtx.strokeStyle = 'rgba(255, 255, 252, 0.35)';
-    aCtx.lineWidth = 0.7;
-    aCtx.beginPath();
-    aCtx.moveTo(x + 0.9, y + 0.9);
-    aCtx.lineTo(x2 + 0.9, y2 + 0.9);
-    aCtx.stroke();
-
-    bCtx.strokeStyle = 'rgba(34, 34, 34, 0.65)';
+    bCtx.strokeStyle = 'rgba(34, 34, 34, 0.68)';
     bCtx.lineWidth = 1.1;
     bCtx.beginPath();
     bCtx.moveTo(x, y);
     bCtx.lineTo(x2, y2);
     bCtx.stroke();
 
-    rCtx.strokeStyle = 'rgba(225, 225, 225, 0.65)';
-    rCtx.lineWidth = 1.6;
+    rCtx.strokeStyle = 'rgba(225, 225, 225, 0.7)';
+    rCtx.lineWidth = 1.5;
     rCtx.beginPath();
     rCtx.moveTo(x, y);
     rCtx.lineTo(x2, y2);
     rCtx.stroke();
   }
 
-  // Точечные микросколы на корпусе
-  for (let i = 0; i < 24; i += 1) {
-    const x = rand() * size;
-    const y = size * (0.16 + rand() * 0.7);
-    const r = 1.0 + rand() * 2.1;
-    aCtx.fillStyle = 'rgba(82, 78, 72, 0.34)';
-    aCtx.beginPath();
-    aCtx.arc(x, y, r, 0, Math.PI * 2);
-    aCtx.fill();
+  // Аккуратный лобовой знак-маркировка службы ОТ на переднем щитке (v ~ 0.74)
+  const badgeY = size * 0.735;
+  aCtx.save();
+  aCtx.translate(cx, badgeY);
+  aCtx.strokeStyle = 'rgba(28, 66, 110, 0.72)';
+  aCtx.fillStyle = 'rgba(28, 66, 110, 0.10)';
+  aCtx.lineWidth = 2.2;
+  aCtx.beginPath();
+  aCtx.moveTo(0, -18);
+  aCtx.lineTo(20, -10);
+  aCtx.lineTo(16, 12);
+  aCtx.lineTo(0, 21);
+  aCtx.lineTo(-16, 12);
+  aCtx.lineTo(-20, -10);
+  aCtx.closePath();
+  aCtx.fill();
+  aCtx.stroke();
 
-    bCtx.fillStyle = 'rgba(38, 38, 38, 0.72)';
-    bCtx.beginPath();
-    bCtx.arc(x, y, r, 0, Math.PI * 2);
-    bCtx.fill();
+  aCtx.fillStyle = 'rgba(24, 58, 98, 0.84)';
+  aCtx.font = '700 13px system-ui, sans-serif';
+  aCtx.textAlign = 'center';
+  aCtx.textBaseline = 'middle';
+  aCtx.fillText('ОТ', 0, -1);
 
-    rCtx.fillStyle = 'rgba(220, 220, 220, 0.72)';
-    rCtx.beginPath();
-    rCtx.arc(x, y, r * 1.2, 0, Math.PI * 2);
-    rCtx.fill();
-  }
+  aCtx.fillStyle = 'rgba(58, 64, 74, 0.65)';
+  aCtx.font = '600 7.5px monospace';
+  aCtx.fillText('ТР ТС 019/2011', 0, 31);
+  aCtx.restore();
+
+  // Потёртость на кромке переднего козырька
+  aCtx.strokeStyle = 'rgba(92, 86, 78, 0.28)';
+  aCtx.lineWidth = 5;
+  aCtx.beginPath();
+  aCtx.arc(cx, size * 0.66, size * 0.25, Math.PI * 0.24, Math.PI * 0.76);
+  aCtx.stroke();
 
   const map = new THREE.CanvasTexture(albedoCanvas);
-  map.wrapS = THREE.RepeatWrapping;
+  map.wrapS = THREE.ClampToEdgeWrapping;
   map.wrapT = THREE.ClampToEdgeWrapping;
   map.anisotropy = 4;
   map.colorSpace = THREE.SRGBColorSpace;
   map.needsUpdate = true;
 
   const bumpMap = new THREE.CanvasTexture(bumpCanvas);
-  bumpMap.wrapS = THREE.RepeatWrapping;
+  bumpMap.wrapS = THREE.ClampToEdgeWrapping;
   bumpMap.wrapT = THREE.ClampToEdgeWrapping;
   bumpMap.anisotropy = 4;
   bumpMap.needsUpdate = true;
 
   const roughnessMap = new THREE.CanvasTexture(roughCanvas);
-  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapS = THREE.ClampToEdgeWrapping;
   roughnessMap.wrapT = THREE.ClampToEdgeWrapping;
   roughnessMap.anisotropy = 4;
   roughnessMap.needsUpdate = true;
@@ -480,7 +495,7 @@ export function createHelmetTextures(size = 512): PbrTextureSet {
 export function createBookPageEdgesTexture(size = 256): THREE.CanvasTexture {
   const [canvas, ctx] = createCanvas(size);
 
-  ctx.fillStyle = '#ddd3bf';
+  ctx.fillStyle = '#cfc3ad';
   ctx.fillRect(0, 0, size, size);
 
   let seed = 3301;
@@ -492,14 +507,14 @@ export function createBookPageEdgesTexture(size = 256): THREE.CanvasTexture {
   for (let y = 0; y < size; y += 2) {
     const dark = rand() > 0.44;
     ctx.fillStyle = dark
-      ? `rgba(104, 88, 68, ${0.14 + rand() * 0.28})`
-      : `rgba(255, 250, 238, ${0.26 + rand() * 0.28})`;
+      ? `rgba(92, 76, 58, ${0.16 + rand() * 0.28})`
+      : `rgba(242, 234, 218, ${0.24 + rand() * 0.24})`;
     ctx.fillRect(0, y, size, 1);
   }
 
   for (let i = 0; i < 42; i += 1) {
     const y = rand() * size;
-    ctx.fillStyle = 'rgba(72, 58, 42, 0.22)';
+    ctx.fillStyle = 'rgba(66, 52, 38, 0.24)';
     ctx.fillRect(0, y, size, 1.4);
   }
 
@@ -645,36 +660,34 @@ export function createTabletScreenTexture(
 }
 
 /**
- * Детализированный разворот раскрытого «Журнала регистрации инструктажа на рабочем месте»:
- * живая бумага с волокнами, глубокая тень в корешке, прошивка, графы, рукопись синей пастой и печать.
+ * Разворот раскрытого журнала регистрации инструктажей с мягкой тонированной бумагой
+ * (не уходит в пересвет под тёплой лампой, чётко читаются графы, рукопись и печать).
  */
 export function createOpenJournalTexture(): THREE.CanvasTexture {
   const W = 1280;
   const H = 640;
   const [canvas, ctx] = createCanvas(W, H);
 
-  // Асимметричная линия корешка (слева 46%, справа 54% разворота — совпадает с 3D-изгибом)
   const creaseX = Math.round(W * 0.485);
 
   const paperGrad = ctx.createLinearGradient(0, 0, W, 0);
-  paperGrad.addColorStop(0, '#ddd2bc');
-  paperGrad.addColorStop(0.05, '#f0e7d6');
-  paperGrad.addColorStop(0.36, '#f6efe0');
-  paperGrad.addColorStop(0.455, '#dfd4be');
-  paperGrad.addColorStop(0.485, '#7e735f'); // Глубокая тень переплёта
-  paperGrad.addColorStop(0.515, '#d6cab2');
-  paperGrad.addColorStop(0.6, '#f8f2e4'); // Светлый изгиб правой страницы
-  paperGrad.addColorStop(0.94, '#efe5d2');
-  paperGrad.addColorStop(1, '#d8ccb5');
+  paperGrad.addColorStop(0, '#c6ba9f');
+  paperGrad.addColorStop(0.05, '#d8cdb6');
+  paperGrad.addColorStop(0.36, '#dfd5c0');
+  paperGrad.addColorStop(0.455, '#c5b89e');
+  paperGrad.addColorStop(0.485, '#685e4c');
+  paperGrad.addColorStop(0.515, '#bfb297');
+  paperGrad.addColorStop(0.6, '#e2d9c5');
+  paperGrad.addColorStop(0.94, '#d6cab2');
+  paperGrad.addColorStop(1, '#c1b499');
   ctx.fillStyle = paperGrad;
   ctx.fillRect(0, 0, W, H);
 
-  // Лёгкое старение и затемнение по верхнему/нижнему краям листа
   const vShade = ctx.createLinearGradient(0, 0, 0, H);
-  vShade.addColorStop(0, 'rgba(92, 76, 54, 0.14)');
-  vShade.addColorStop(0.08, 'rgba(92, 76, 54, 0)');
-  vShade.addColorStop(0.92, 'rgba(92, 76, 54, 0)');
-  vShade.addColorStop(1, 'rgba(92, 76, 54, 0.16)');
+  vShade.addColorStop(0, 'rgba(72, 58, 40, 0.16)');
+  vShade.addColorStop(0.08, 'rgba(72, 58, 40, 0)');
+  vShade.addColorStop(0.92, 'rgba(72, 58, 40, 0)');
+  vShade.addColorStop(1, 'rgba(72, 58, 40, 0.18)');
   ctx.fillStyle = vShade;
   ctx.fillRect(0, 0, W, H);
 
@@ -684,17 +697,15 @@ export function createOpenJournalTexture(): THREE.CanvasTexture {
     return (seed - 1) / 2147483646;
   };
 
-  // Фактура бумажного волокна и едва заметные крапинки
   for (let i = 0; i < 2400; i += 1) {
     const x = rand() * W;
     const y = rand() * H;
     ctx.fillStyle =
-      rand() > 0.5 ? 'rgba(116, 98, 72, 0.055)' : 'rgba(255, 252, 244, 0.08)';
+      rand() > 0.5 ? 'rgba(98, 82, 58, 0.065)' : 'rgba(255, 248, 232, 0.06)';
     ctx.fillRect(x, y, 2 + rand() * 8, 1.2);
   }
 
-  // Тонкие ниточные стежки в самом центре переплёта
-  ctx.strokeStyle = 'rgba(72, 62, 48, 0.55)';
+  ctx.strokeStyle = 'rgba(58, 48, 36, 0.62)';
   ctx.lineWidth = 2;
   for (const sy of [96, 174, 318, 464, 542]) {
     ctx.beginPath();
@@ -709,7 +720,7 @@ export function createOpenJournalTexture(): THREE.CanvasTexture {
 
   const drawHandwriting = (sx: number, sy: number, width: number, rowSeed: number, ink: string) => {
     ctx.strokeStyle = ink;
-    ctx.lineWidth = 1.65;
+    ctx.lineWidth = 1.8;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
@@ -730,8 +741,8 @@ export function createOpenJournalTexture(): THREE.CanvasTexture {
   };
 
   const drawSignature = (cx: number, cy: number, rowSeed: number) => {
-    ctx.strokeStyle = '#183f7c';
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = '#15376e';
+    ctx.lineWidth = 1.75;
     ctx.beginPath();
     ctx.moveTo(cx - 16, cy + 4);
     ctx.bezierCurveTo(
@@ -748,7 +759,7 @@ export function createOpenJournalTexture(): THREE.CanvasTexture {
 
   const drawPage = (leftX: number, pageW: number, isRight: boolean) => {
     const centerX = leftX + pageW * 0.5;
-    ctx.fillStyle = '#1e242c';
+    ctx.fillStyle = '#181e26';
     ctx.font = '700 18px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(
@@ -758,7 +769,7 @@ export function createOpenJournalTexture(): THREE.CanvasTexture {
     );
 
     ctx.font = '500 12px system-ui, sans-serif';
-    ctx.fillStyle = '#4e5866';
+    ctx.fillStyle = '#3f4854';
     ctx.fillText(
       isRight
         ? 'Подразделение: Инженерно-техническая служба · ПП РФ № 2464'
@@ -772,8 +783,8 @@ export function createOpenJournalTexture(): THREE.CanvasTexture {
     const tableW = pageW - 52;
     const tableH = 492;
 
-    ctx.strokeStyle = '#566170';
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = '#475160';
+    ctx.lineWidth = 1.7;
     ctx.strokeRect(tableX, tableY, tableW, tableH);
 
     const colRatios = isRight ? [0.22, 0.44, 0.72, 0.86] : [0.16, 0.52, 0.78];
@@ -786,10 +797,10 @@ export function createOpenJournalTexture(): THREE.CanvasTexture {
       ctx.stroke();
     }
 
-    ctx.fillStyle = 'rgba(34, 42, 52, 0.08)';
+    ctx.fillStyle = 'rgba(28, 36, 46, 0.11)';
     ctx.fillRect(tableX, tableY, tableW, 42);
 
-    ctx.fillStyle = '#1c232d';
+    ctx.fillStyle = '#161d26';
     ctx.font = '700 11.5px system-ui, sans-serif';
     ctx.textAlign = 'left';
     if (!isRight) {
@@ -810,8 +821,8 @@ export function createOpenJournalTexture(): THREE.CanvasTexture {
 
     for (let r = 0; r < rowCount; r += 1) {
       const yLine = tableY + 42 + (r + 1) * rowH;
-      ctx.strokeStyle = 'rgba(92, 102, 118, 0.44)';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(74, 84, 98, 0.52)';
+      ctx.lineWidth = 1.05;
       ctx.beginPath();
       ctx.moveTo(tableX, yLine);
       ctx.lineTo(tableX + tableW, yLine);
@@ -819,7 +830,7 @@ export function createOpenJournalTexture(): THREE.CanvasTexture {
 
       if (r < dates.length) {
         const textY = yLine - 12;
-        const ink = r % 3 === 0 ? '#1b3d75' : '#234c8c';
+        const ink = r % 3 === 0 ? '#163569' : '#1d427d';
 
         if (!isRight) {
           ctx.fillStyle = ink;
@@ -843,7 +854,7 @@ export function createOpenJournalTexture(): THREE.CanvasTexture {
       }
     }
 
-    ctx.fillStyle = '#6c737f';
+    ctx.fillStyle = '#555d69';
     ctx.font = '500 11px monospace';
     ctx.textAlign = isRight ? 'right' : 'left';
     ctx.fillText(isRight ? 'стр. 25' : 'стр. 24', isRight ? tableX + tableW : tableX, H - 22);
@@ -852,11 +863,10 @@ export function createOpenJournalTexture(): THREE.CanvasTexture {
   drawPage(18, creaseX - 30, false);
   drawPage(creaseX + 18, W - creaseX - 36, true);
 
-  // Лёгкий полупрозрачный синий оттиск круглой печати службы ОТ внизу левой страницы
   ctx.save();
   ctx.translate(154, 520);
   ctx.rotate(-0.18);
-  ctx.strokeStyle = 'rgba(38, 78, 148, 0.34)';
+  ctx.strokeStyle = 'rgba(30, 68, 134, 0.42)';
   ctx.lineWidth = 2.4;
   ctx.beginPath();
   ctx.arc(0, 0, 40, 0, Math.PI * 2);
@@ -865,7 +875,7 @@ export function createOpenJournalTexture(): THREE.CanvasTexture {
   ctx.beginPath();
   ctx.arc(0, 0, 32, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.fillStyle = 'rgba(38, 78, 148, 0.36)';
+  ctx.fillStyle = 'rgba(30, 68, 134, 0.44)';
   ctx.font = '700 9px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText('СЛУЖБА ОТ', 0, -4);
@@ -1038,7 +1048,7 @@ export function createBrushedMetalTextures(size = 256): PbrTextureSet {
   aCtx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#808080';
   bCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = '#686868';
+  rCtx.fillStyle = '#727272';
   rCtx.fillRect(0, 0, size, size);
 
   let seed = 4242;
@@ -1058,7 +1068,7 @@ export function createBrushedMetalTextures(size = 256): PbrTextureSet {
     bCtx.fillStyle = light ? 'rgba(156,156,156,0.22)' : 'rgba(98,98,98,0.24)';
     bCtx.fillRect(0, y, size, h);
 
-    rCtx.fillStyle = light ? 'rgba(84,84,84,0.24)' : 'rgba(136,136,136,0.24)';
+    rCtx.fillStyle = light ? 'rgba(92,92,92,0.24)' : 'rgba(146,146,146,0.24)';
     rCtx.fillRect(0, y, size, h);
   }
 
