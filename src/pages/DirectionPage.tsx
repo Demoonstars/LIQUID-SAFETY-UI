@@ -238,7 +238,7 @@ export function DirectionPage() {
           aria-label={`Интерактивная сцена направления ${direction.title}`}
         >
           <span className="stage-viewport-badge">
-            {direction.worldTitle} · Кабинет специалиста по охране труда
+            Кабинет ОТ · 3D
           </span>
         </div>
       )}
