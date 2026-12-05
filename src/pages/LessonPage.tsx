@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useAppState } from '@/core/state/AppStateContext';
-import { getLessonById, getLessonBySlugs } from '@/courses/catalog';
+import { experienceBus } from '@/core/state/experienceBus';
+import { getLessonById, getLessonBySlugs, getNormativeRefs } from '@/courses/catalog';
 
 const BASE_TOC_ITEMS = [
   { id: 'sec-goal', label: '1. Учебная цель' },
@@ -14,6 +15,17 @@ const BASE_TOC_ITEMS = [
   { id: 'sec-summary', label: '8. Краткая памятка' },
 ] as const;
 
+function buildInitialDeepDiveState(
+  deepDives: ReadonlyArray<{ readonly id: string; readonly defaultOpen?: boolean }> | undefined,
+): Record<string, boolean> {
+  const map: Record<string, boolean> = {};
+  if (!deepDives) return map;
+  for (const item of deepDives) {
+    map[item.id] = Boolean(item.defaultOpen);
+  }
+  return map;
+}
+
 export function LessonPage() {
   const { courseSlug = '', lessonSlug = '' } = useParams();
   const found = getLessonBySlugs(courseSlug, lessonSlug);
@@ -21,6 +33,9 @@ export function LessonPage() {
   const [selectedOption, setSelectedOption] = useState<string>('');
   const [checked, setChecked] = useState(false);
   const [mobileTocOpen, setMobileTocOpen] = useState(false);
+  const [openDeepDives, setOpenDeepDives] = useState<Record<string, boolean>>(() =>
+    buildInitialDeepDiveState(found?.lesson.deepDives),
+  );
 
   const lesson = found?.lesson;
   const course = found?.course;
@@ -32,6 +47,11 @@ export function LessonPage() {
         (item) => item.id !== 'sec-org' || Boolean(lesson?.organizationScopeNote),
       ),
     [lesson?.organizationScopeNote],
+  );
+
+  const normativeRefs = useMemo(
+    () => (lesson ? getNormativeRefs(lesson.normativeRefIds) : []),
+    [lesson],
   );
 
   const nextLesson = useMemo(() => {
@@ -47,7 +67,8 @@ export function LessonPage() {
     setSelectedOption('');
     setChecked(false);
     setMobileTocOpen(false);
-  }, [lesson?.id]);
+    setOpenDeepDives(buildInitialDeepDiveState(lesson?.deepDives));
+  }, [lesson?.id, lesson?.deepDives]);
 
   useEffect(() => {
     if (!lesson || existingProgress) return;
@@ -73,6 +94,24 @@ export function LessonPage() {
   }
 
   const isCorrect = selectedOption === lesson.selfCheck.correctOptionId;
+  const deepDives = lesson.deepDives ?? [];
+  const allDeepDivesOpen =
+    deepDives.length > 0 && deepDives.every((block) => Boolean(openDeepDives[block.id]));
+
+  const toggleDeepDive = (id: string) => {
+    experienceBus.emit('uiSound', 'click');
+    setOpenDeepDives((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const toggleAllDeepDives = () => {
+    experienceBus.emit('uiSound', 'click');
+    const nextValue = !allDeepDivesOpen;
+    const nextMap: Record<string, boolean> = {};
+    for (const item of deepDives) {
+      nextMap[item.id] = nextValue;
+    }
+    setOpenDeepDives(nextMap);
+  };
 
   const scrollToSection = (sectionId: string) => {
     setMobileTocOpen(false);
@@ -103,6 +142,7 @@ export function LessonPage() {
   const handleSelfCheckSubmit = () => {
     if (!selectedOption) return;
     setChecked(true);
+    experienceBus.emit('uiSound', isCorrect ? 'success' : 'warn');
     void upsertLessonProgress({
       lessonId: lesson.id,
       lessonVersion: lesson.lessonVersion,
@@ -114,6 +154,7 @@ export function LessonPage() {
   };
 
   const handleToggleBookmark = () => {
+    experienceBus.emit('uiSound', 'click');
     void upsertLessonProgress({
       lessonId: lesson.id,
       lessonVersion: lesson.lessonVersion,
@@ -174,6 +215,7 @@ export function LessonPage() {
         <header className="stack-md">
           <div className="btn-row" style={{ alignItems: 'center' }}>
             <span className="badge">Урок · v{lesson.lessonVersion}</span>
+            <span className="badge">~{lesson.durationMinutes} мин</span>
             <span className={existingProgress?.status === 'completed' ? 'badge badge-ok' : 'badge'}>
               {existingProgress?.status === 'completed' ? 'Освоен' : 'В процессе'}
             </span>
@@ -258,6 +300,129 @@ export function LessonPage() {
               ))}
             </div>
           ))}
+
+          {deepDives.length > 0 && (
+            <div className="deep-dive-stack">
+              <div className="deep-dive-toolbar">
+                <div className="deep-dive-toolbar-copy">
+                  <strong>Подробные разборы, сравнения и правовые нюансы</strong>
+                  <span className="muted" style={{ fontSize: '0.86rem' }}>
+                    Раскройте нужную тему, чтобы изучить детали и примеры без перегрузки экрана.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-ghost deep-dive-all-btn no-print"
+                  onClick={toggleAllDeepDives}
+                >
+                  {allDeepDivesOpen ? 'Свернуть все' : `Раскрыть все (${deepDives.length})`}
+                </button>
+              </div>
+
+              {deepDives.map((block) => {
+                const isOpen = Boolean(openDeepDives[block.id]);
+                const bodyId = `deep-dive-body-${block.id}`;
+                return (
+                  <div
+                    key={block.id}
+                    className={isOpen ? 'deep-dive-card is-open' : 'deep-dive-card'}
+                  >
+                    <button
+                      type="button"
+                      className="deep-dive-trigger"
+                      aria-expanded={isOpen}
+                      aria-controls={bodyId}
+                      onClick={() => toggleDeepDive(block.id)}
+                    >
+                      <span className="deep-dive-trigger-main">
+                        <span className="deep-dive-tag">{block.tag}</span>
+                        <span className="deep-dive-title">{block.title}</span>
+                        <span className="deep-dive-summary">{block.summary}</span>
+                      </span>
+                      <span className="deep-dive-chevron" aria-hidden="true">
+                        {isOpen ? '−' : '+'}
+                      </span>
+                    </button>
+
+                    {isOpen && (
+                      <div id={bodyId} className="deep-dive-body stack-md">
+                        {block.paragraphs?.map((p) => (
+                          <p key={p} style={{ margin: 0 }}>
+                            {p}
+                          </p>
+                        ))}
+
+                        {block.bullets && block.bullets.length > 0 && (
+                          <ul className="deep-dive-bullets">
+                            {block.bullets.map((item) => (
+                              <li key={item}>{item}</li>
+                            ))}
+                          </ul>
+                        )}
+
+                        {block.comparisonTable && (
+                          <div className="comparison-table-block">
+                            <div className="comparison-table-header">
+                              <strong>{block.comparisonTable.title}</strong>
+                              {block.comparisonTable.subtitle && (
+                                <span className="muted" style={{ fontSize: '0.84rem' }}>
+                                  {block.comparisonTable.subtitle}
+                                </span>
+                              )}
+                            </div>
+                            <div
+                              className="table-scroll-wrap"
+                              role="region"
+                              aria-label={block.comparisonTable.title}
+                              tabIndex={0}
+                            >
+                              <table className="comparison-table">
+                                <thead>
+                                  <tr>
+                                    {block.comparisonTable.columns.map((col) => (
+                                      <th key={col} scope="col">
+                                        {col}
+                                      </th>
+                                    ))}
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {block.comparisonTable.rows.map((row, rowIdx) => (
+                                    <tr key={`${block.comparisonTable?.id}-${rowIdx}`}>
+                                      {row.map((cell, cellIdx) =>
+                                        cellIdx === 0 ? (
+                                          <th key={cellIdx} scope="row">
+                                            {cell}
+                                          </th>
+                                        ) : (
+                                          <td key={cellIdx}>{cell}</td>
+                                        ),
+                                      )}
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                            {block.comparisonTable.footnote && (
+                              <p className="comparison-table-footnote">
+                                {block.comparisonTable.footnote}
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        {block.legalNote && (
+                          <div className="deep-dive-legal-note">
+                            <strong>Правовая основа:</strong> {block.legalNote}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </section>
 
         <section id="sec-demo" tabIndex={-1} className="panel reading-prose lesson-anchor-target">
@@ -373,6 +538,39 @@ export function LessonPage() {
             ))}
           </ul>
         </section>
+
+        {normativeRefs.length > 0 && (
+          <section className="panel stack-md" aria-label="Нормативные источники урока">
+            <strong style={{ fontSize: '0.94rem' }}>
+              Нормативные документы, на которых построен урок ({normativeRefs.length})
+            </strong>
+            <ul className="normative-ref-list">
+              {normativeRefs.map((ref) => (
+                <li key={ref.documentId} className="normative-ref-item">
+                  <div className="normative-ref-head">
+                    <strong>
+                      {ref.title} ({ref.documentNumber} от {ref.documentDate})
+                    </strong>
+                    {ref.officialSourceUrl && (
+                      <a
+                        href={ref.officialSourceUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="footer-link"
+                        style={{ padding: 0, minHeight: 'auto' }}
+                      >
+                        Источник ↗
+                      </a>
+                    )}
+                  </div>
+                  <p className="muted" style={{ margin: 0, fontSize: '0.86rem' }}>
+                    {ref.referencePoint}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         <div className="btn-row no-print">
           {nextLesson && (
