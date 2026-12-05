@@ -20,7 +20,15 @@ import type { SceneId } from '@/core/contracts/engine';
 import type { DirectionId, LessonProgressRecord } from '@/core/contracts/learning';
 import { useAppState } from '@/core/state/AppStateContext';
 import { experienceBus } from '@/core/state/experienceBus';
-import { ALL_DIRECTIONS } from '@/courses/catalog';
+import {
+  ALL_COURSES,
+  ALL_DIRECTIONS,
+  getAssessmentById,
+  getCourseBySlug,
+  getDirectionBySlug,
+  getLessonBySlugs,
+  getScenarioById,
+} from '@/courses/catalog';
 
 interface MenuItemMeta {
   readonly num: string;
@@ -29,6 +37,17 @@ interface MenuItemMeta {
   readonly tag: string;
   readonly description: string;
   readonly accent: string;
+}
+
+interface BreadcrumbItem {
+  readonly label: string;
+  readonly to?: string;
+}
+
+interface RouteBackContext {
+  readonly backTo: string;
+  readonly backLabel: string;
+  readonly crumbs: readonly BreadcrumbItem[];
 }
 
 const MENU_LINKS: readonly MenuItemMeta[] = [
@@ -187,6 +206,136 @@ function resolveMenuIndexForPath(pathname: string): number {
   return 0;
 }
 
+function resolveBackContext(pathname: string): RouteBackContext | null {
+  if (pathname === '/') return null;
+
+  const lessonMatch = pathname.match(/^\/courses\/([^/]+)\/lessons\/([^/]+)$/);
+  if (lessonMatch) {
+    const courseSlug = lessonMatch[1] ?? '';
+    const lessonSlug = lessonMatch[2] ?? '';
+    const found = getLessonBySlugs(courseSlug, lessonSlug);
+    const direction = found
+      ? ALL_DIRECTIONS.find((d) => d.id === found.course.directionId)
+      : undefined;
+
+    return {
+      backTo: `/courses/${courseSlug}`,
+      backLabel: 'Назад к программе курса',
+      crumbs: [
+        { label: 'Главная', to: '/' },
+        ...(direction
+          ? [{ label: direction.title, to: `/directions/${direction.slug}` }]
+          : []),
+        { label: found?.course.title ?? 'Курс', to: `/courses/${courseSlug}` },
+        { label: found?.lesson.title ?? 'Урок' },
+      ],
+    };
+  }
+
+  const courseMatch = pathname.match(/^\/courses\/([^/]+)$/);
+  if (courseMatch) {
+    const courseSlug = courseMatch[1] ?? '';
+    const course = getCourseBySlug(courseSlug);
+    const direction = course
+      ? ALL_DIRECTIONS.find((d) => d.id === course.directionId)
+      : ALL_DIRECTIONS.find((d) => d.id === 'occupational-safety');
+
+    return {
+      backTo: direction ? `/directions/${direction.slug}` : '/',
+      backLabel: direction ? `Назад в «${direction.title}»` : 'На главную',
+      crumbs: [
+        { label: 'Главная', to: '/' },
+        ...(direction
+          ? [{ label: direction.title, to: `/directions/${direction.slug}` }]
+          : []),
+        { label: course?.title ?? 'Учебный курс' },
+      ],
+    };
+  }
+
+  const dirMatch = pathname.match(/^\/directions\/([^/]+)$/);
+  if (dirMatch) {
+    const dirSlug = dirMatch[1] ?? '';
+    const direction = getDirectionBySlug(dirSlug);
+    return {
+      backTo: '/',
+      backLabel: 'Назад на главную',
+      crumbs: [
+        { label: 'Главная', to: '/' },
+        { label: direction?.title ?? 'Направление' },
+      ],
+    };
+  }
+
+  const simMatch = pathname.match(/^\/simulators\/([^/]+)$/);
+  if (simMatch) {
+    const simId = simMatch[1] ?? '';
+    const spec = getScenarioById(simId);
+    const course = spec ? ALL_COURSES.find((c) => c.id === spec.courseId) : undefined;
+    const direction = course
+      ? ALL_DIRECTIONS.find((d) => d.id === course.directionId)
+      : ALL_DIRECTIONS.find((d) => d.id === 'occupational-safety');
+
+    return {
+      backTo: course ? `/courses/${course.slug}` : direction ? `/directions/${direction.slug}` : '/',
+      backLabel: course ? 'Назад к курсу' : 'Назад в «Охрану труда»',
+      crumbs: [
+        { label: 'Главная', to: '/' },
+        ...(direction
+          ? [{ label: direction.title, to: `/directions/${direction.slug}` }]
+          : []),
+        ...(course ? [{ label: course.title, to: `/courses/${course.slug}` }] : []),
+        { label: spec?.title ?? 'Практический тренажёр' },
+      ],
+    };
+  }
+
+  const testMatch = pathname.match(/^\/tests\/([^/]+)$/);
+  if (testMatch) {
+    const testId = testMatch[1] ?? '';
+    const spec = getAssessmentById(testId);
+    const course = spec ? ALL_COURSES.find((c) => c.id === spec.courseId) : undefined;
+    const direction = course
+      ? ALL_DIRECTIONS.find((d) => d.id === course.directionId)
+      : ALL_DIRECTIONS.find((d) => d.id === 'occupational-safety');
+
+    return {
+      backTo: course ? `/courses/${course.slug}` : direction ? `/directions/${direction.slug}` : '/',
+      backLabel: course ? 'Назад к курсу' : 'Назад в «Охрану труда»',
+      crumbs: [
+        { label: 'Главная', to: '/' },
+        ...(direction
+          ? [{ label: direction.title, to: `/directions/${direction.slug}` }]
+          : []),
+        ...(course ? [{ label: course.title, to: `/courses/${course.slug}` }] : []),
+        { label: 'Проверка знаний' },
+      ],
+    };
+  }
+
+  if (pathname === '/profile') {
+    return {
+      backTo: '/',
+      backLabel: 'Назад на главную',
+      crumbs: [{ label: 'Главная', to: '/' }, { label: 'Личный кабинет и прогресс' }],
+    };
+  }
+
+  if (pathname === '/settings') {
+    return {
+      backTo: '/',
+      backLabel: 'Назад на главную',
+      crumbs: [{ label: 'Главная', to: '/' }, { label: 'Настройки платформы' }],
+    };
+  }
+
+  return {
+    backTo: '/',
+    backLabel: 'Назад на главную',
+    crumbs: [{ label: 'Главная', to: '/' }],
+  };
+}
+
 interface TransitionState {
   readonly label: string;
   readonly subtitle: string;
@@ -225,6 +374,8 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   const prevSceneRef = useRef<SceneId | null>(resolveSceneForPath(location.pathname));
 
   transitionRef.current = transitionState;
+
+  const backContext = useMemo(() => resolveBackContext(location.pathname), [location.pathname]);
 
   const progressSummary = useMemo(() => {
     const completedLessons = Object.values(snapshot.lessons).filter(isLessonCompleted).length;
@@ -870,6 +1021,50 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
 
       <main ref={mainRef} id="main-content" className="app-main" tabIndex={-1}>
         <div className="container">
+          {backContext && (
+            <nav className="route-back-bar no-print" aria-label="Навигация назад и путь раздела">
+              <Link
+                to={backContext.backTo}
+                className="btn btn-ghost route-back-btn"
+                onMouseEnter={() => experienceBus.emit('uiSound', 'hover')}
+                onClick={() => experienceBus.emit('uiSound', 'click')}
+              >
+                <span className="route-back-arrow" aria-hidden="true">
+                  ←
+                </span>
+                <span>{backContext.backLabel}</span>
+              </Link>
+
+              <ol className="route-breadcrumbs">
+                {backContext.crumbs.map((crumb, idx) => {
+                  const isLast = idx === backContext.crumbs.length - 1;
+                  return (
+                    <li key={`${crumb.label}-${idx}`} className="route-breadcrumb-item">
+                      {idx > 0 && (
+                        <span className="route-breadcrumb-sep" aria-hidden="true">
+                          /
+                        </span>
+                      )}
+                      {crumb.to && !isLast ? (
+                        <Link
+                          to={crumb.to}
+                          className="route-breadcrumb-link"
+                          onClick={() => experienceBus.emit('uiSound', 'click')}
+                        >
+                          {crumb.label}
+                        </Link>
+                      ) : (
+                        <span className="route-breadcrumb-current" aria-current="page">
+                          {crumb.label}
+                        </span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+            </nav>
+          )}
+
           {storageNotice && (
             <div className="notice-banner no-print" role="status" aria-live="polite">
               <span>{storageNotice}</span>
