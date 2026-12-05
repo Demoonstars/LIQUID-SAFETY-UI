@@ -1,11 +1,21 @@
 import { useEffect, useMemo, useRef, type CSSProperties, type MouseEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import type { Direction, DirectionId } from '@/core/contracts/learning';
+import type { Direction, DirectionId, LessonProgressRecord } from '@/core/contracts/learning';
 import { useAppState } from '@/core/state/AppStateContext';
 import { experienceBus } from '@/core/state/experienceBus';
-import { ALL_DIRECTIONS } from '@/courses/catalog';
+import { ALL_COURSES, ALL_DIRECTIONS, getLessonById } from '@/courses/catalog';
 
 const OT_DEMO_COURSE_SLUG = 'workplace-risks-and-ppe';
+
+function isLessonDone(rec: LessonProgressRecord | undefined): boolean {
+  if (!rec) return false;
+  return (
+    rec.status === 'completed' ||
+    rec.status === 'verified' ||
+    rec.status === 'assessment_passed' ||
+    rec.selfCheckPassed
+  );
+}
 
 export function HomePage() {
   const { snapshot, effective } = useAppState();
@@ -16,6 +26,88 @@ export function HomePage() {
     Object.keys(snapshot.lessons).length > 0 ||
     snapshot.attempts.length > 0 ||
     Object.keys(snapshot.scenarios).length > 0;
+
+  const continueTarget = useMemo(() => {
+    const records = Object.values(snapshot.lessons).sort((a, b) =>
+      b.updatedAt.localeCompare(a.updatedAt),
+    );
+
+    const incompleteRecord = records.find((rec) => !isLessonDone(rec));
+    if (incompleteRecord) {
+      const lesson = getLessonById(incompleteRecord.lessonId);
+      const course = lesson
+        ? ALL_COURSES.find((c) => c.id === lesson.courseId) ?? null
+        : null;
+      if (lesson && course) {
+        return {
+          to: `/courses/${course.slug}/lessons/${lesson.slug}`,
+          title: `Вернуться к уроку «${lesson.title}»`,
+        };
+      }
+    }
+
+    const latestRecord = records[0];
+    if (latestRecord) {
+      const latestLesson = getLessonById(latestRecord.lessonId);
+      const course = latestLesson
+        ? ALL_COURSES.find((c) => c.id === latestLesson.courseId) ?? null
+        : null;
+      if (course) {
+        const orderedIds = course.modules.flatMap((mod) => mod.lessonIds);
+        const nextUnfinishedId = orderedIds.find((id) => !isLessonDone(snapshot.lessons[id]));
+        if (nextUnfinishedId) {
+          const nextLesson = getLessonById(nextUnfinishedId);
+          if (nextLesson) {
+            return {
+              to: `/courses/${course.slug}/lessons/${nextLesson.slug}`,
+              title: `Перейти к следующему уроку «${nextLesson.title}»`,
+            };
+          }
+        }
+
+        const primarySimId = course.simulatorIds[0];
+        if (primarySimId) {
+          const simRun = snapshot.scenarios[primarySimId];
+          if (!simRun || simRun.outcome !== 'success') {
+            return {
+              to: `/simulators/${primarySimId}`,
+              title: 'Перейти к практическому тренажёру курса',
+            };
+          }
+        }
+
+        const passedCourseTest = snapshot.attempts.some(
+          (att) => att.assessmentId === course.assessmentId && att.passed,
+        );
+        if (!passedCourseTest) {
+          return {
+            to: `/tests/${course.assessmentId}`,
+            title: 'Перейти к проверке знаний курса',
+          };
+        }
+
+        return {
+          to: `/courses/${course.slug}`,
+          title: `Повторить материалы курса «${course.title}»`,
+        };
+      }
+    }
+
+    const unfinishedScenario = Object.entries(snapshot.scenarios).find(
+      ([, run]) => !run.finished || run.outcome !== 'success',
+    );
+    if (unfinishedScenario) {
+      return {
+        to: `/simulators/${unfinishedScenario[0]}`,
+        title: 'Вернуться в практический тренажёр',
+      };
+    }
+
+    return {
+      to: '/directions/occupational-safety',
+      title: 'Открыть программы направления «Охрана труда»',
+    };
+  }, [snapshot.lessons, snapshot.scenarios, snapshot.attempts]);
 
   const completedDirections = useMemo(() => {
     const done = new Set<DirectionId>();
@@ -122,13 +214,25 @@ export function HomePage() {
               Выбрать направление
             </button>
             {hasProgress && (
-              <Link
-                to="/profile"
-                className="btn btn-ghost"
-                onMouseEnter={() => experienceBus.emit('uiSound', 'hover')}
-              >
-                Продолжить обучение
-              </Link>
+              <>
+                <Link
+                  to={continueTarget.to}
+                  title={continueTarget.title}
+                  className="btn btn-ghost"
+                  onMouseEnter={() => experienceBus.emit('uiSound', 'hover')}
+                  onClick={() => experienceBus.emit('uiSound', 'click')}
+                >
+                  Продолжить обучение
+                </Link>
+                <Link
+                  to="/profile"
+                  className="btn btn-ghost"
+                  onMouseEnter={() => experienceBus.emit('uiSound', 'hover')}
+                  onClick={() => experienceBus.emit('uiSound', 'click')}
+                >
+                  Мой прогресс
+                </Link>
+              </>
             )}
           </div>
 
@@ -138,7 +242,7 @@ export function HomePage() {
           >
             <span className="hero-meta-item">
               <span className="hero-meta-dot" aria-hidden="true" />
-              6 направлений подготовки
+              Доступно: Охрана труда (5 разделов в разработке)
             </span>
             <span className="hero-meta-item">
               <span className="hero-meta-dot" aria-hidden="true" />
