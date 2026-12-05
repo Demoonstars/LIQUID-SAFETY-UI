@@ -1,0 +1,94 @@
+name: Generate Voiceovers (Neural TTS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      voice:
+        description: 'Голос диктора'
+        required: true
+        default: 'ru-RU-DmitryNeural'
+        type: choice
+        options:
+          - ru-RU-DmitryNeural
+          - ru-RU-SvetlanaNeural
+      rate:
+        description: 'Скорость речи (например: -2%, +0%, +4%)'
+        required: true
+        default: '-2%'
+        type: string
+      force:
+        description: 'Перезаписать уже существующие MP3'
+        required: false
+        default: false
+        type: boolean
+      only:
+        description: 'Фильтр по части clipId (оставьте пустым для всех клипов)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: generate-voiceovers
+  cancel-in-progress: false
+
+jobs:
+  generate-voice:
+    name: Синтез студийной озвучки и коммит в main
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Setup Node.js (для чтения TS-уроков через esbuild)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Node dependencies
+        run: npm install
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install edge-tts
+        run: python -m pip install --upgrade pip edge-tts
+
+      - name: Generate MP3 voiceovers and update voiceManifest.ts
+        env:
+          VOICE_NAME: ${{ inputs.voice }}
+          VOICE_RATE: ${{ inputs.rate }}
+          VOICE_FORCE: ${{ inputs.force }}
+          VOICE_ONLY: ${{ inputs.only }}
+        run: |
+          args=(--voice "$VOICE_NAME" --rate "$VOICE_RATE")
+          if [ "$VOICE_FORCE" = "true" ]; then
+            args+=(--force)
+          fi
+          if [ -n "$VOICE_ONLY" ]; then
+            args+=(--only "$VOICE_ONLY")
+          fi
+          python scripts/generate_voiceovers.py "${args[@]}"
+
+      - name: Commit and push generated voiceovers
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A public/assets/voice src/audio/voiceManifest.ts
+
+          if git diff --cached --quiet; then
+            echo "Новых или изменённых аудиофайлов нет — коммит не требуется."
+            exit 0
+          fi
+
+          git commit -m "chore(voice): обновлена студийная нейро-озвучка"
+          git push origin HEAD:main
