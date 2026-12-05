@@ -39,8 +39,8 @@ interface DustMote {
   phaseZ: number;
 }
 
-const JOURNAL_PAGES_WIDTH = 1.14;
-const JOURNAL_PAGES_DEPTH = 0.64;
+const JOURNAL_PAGES_WIDTH = 1.12;
+const JOURNAL_PAGES_DEPTH = 0.62;
 const JOURNAL_CREASE_RATIO = 0.485;
 
 function createRoundedRectShape(width: number, height: number, radius: number): THREE.Shape {
@@ -132,11 +132,6 @@ function smoothstepJS(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-/**
- * Реалистичный профиль раскрытого толстого журнала:
- * асимметричная стопка (слева тоньше, справа толще), глубокая ложбинка корешка,
- * естественный S-образный перегиб бумаги и лёгкий подъём верхнего правого угла листа.
- */
 function sampleOpenJournalHeight(
   x: number,
   z: number,
@@ -152,8 +147,8 @@ function sampleOpenJournalHeight(
     const span = Math.max(0.01, halfW + creaseX);
     const u = Math.min(1, (creaseX - x) / span);
     const spineRise = 1 - Math.exp(-u * 10.5);
-    const stackHeight = 0.015 * Math.pow(u, 0.72);
-    const arch = Math.sin(Math.pow(u, 0.64) * Math.PI) * 0.025 * (1 - 0.22 * u);
+    const stackHeight = 0.014 * Math.pow(u, 0.72);
+    const arch = Math.sin(Math.pow(u, 0.64) * Math.PI) * 0.024 * (1 - 0.22 * u);
     const subtleWave = Math.sin((z / depth) * Math.PI) * 0.0018 * u;
     return 0.0045 + (stackHeight + arch) * spineRise + subtleWave;
   }
@@ -161,11 +156,11 @@ function sampleOpenJournalHeight(
   const span = Math.max(0.01, halfW - creaseX);
   const u = Math.min(1, (x - creaseX) / span);
   const spineRise = 1 - Math.exp(-u * 9.2);
-  const stackHeight = 0.026 * Math.pow(u, 0.68);
-  const arch = Math.sin(Math.pow(u, 0.6) * Math.PI) * 0.036 * (1 - 0.16 * u);
+  const stackHeight = 0.025 * Math.pow(u, 0.68);
+  const arch = Math.sin(Math.pow(u, 0.6) * Math.PI) * 0.034 * (1 - 0.16 * u);
   const cornerCurl =
-    smoothstepJS(0.66, 1.0, u) * smoothstepJS(-0.32, -1.0, nz) * 0.013;
-  const bottomRelax = smoothstepJS(0.7, 1.0, u) * smoothstepJS(0.45, 1.0, nz) * 0.0045;
+    smoothstepJS(0.66, 1.0, u) * smoothstepJS(-0.32, -1.0, nz) * 0.012;
+  const bottomRelax = smoothstepJS(0.7, 1.0, u) * smoothstepJS(0.45, 1.0, nz) * 0.004;
   const subtleWave = Math.sin((z / depth) * Math.PI + 0.35) * 0.002 * u;
 
   return 0.0045 + (stackHeight + arch) * spineRise + cornerCurl + bottomRelax + subtleWave;
@@ -189,7 +184,6 @@ function createCurvedOpenPagesTopGeometry(width: number, depth: number): THREE.B
 function createCurvedPageBlockGeometry(width: number, depth: number): THREE.BufferGeometry {
   const halfW = width * 0.5;
   const shape = new THREE.Shape();
-  // Небольшой веерный скос наружных торцов стопки бумаги
   shape.moveTo(-halfW + 0.012, 0);
   shape.lineTo(halfW - 0.014, 0);
   shape.lineTo(halfW, sampleOpenJournalHeight(halfW, 0, width, depth) - 0.0014);
@@ -214,9 +208,16 @@ function createCurvedPageBlockGeometry(width: number, depth: number): THREE.Buff
   return geo;
 }
 
+/**
+ * Промышленная защитная каска (профиль типа СОМЗ-55 / MSA V-Gard):
+ * приземистый овальный купол, чёткий трапециевидный V-гребень с боковыми канавками,
+ * лобовой щиток, водоотводный жёлоб с отбортовкой и плоский козырёк.
+ * Верхняя планарная UV-развёртка исключает сферическое сжатие на макушке.
+ */
 function createRealisticHelmetGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.SphereGeometry(1, 64, 36, 0, Math.PI * 2, 0, Math.PI * 0.565);
+  const geo = new THREE.SphereGeometry(1, 72, 42, 0, Math.PI * 2, 0, Math.PI * 0.555);
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  const uvs = new Float32Array(pos.count * 2);
 
   let minY = Infinity;
 
@@ -228,59 +229,78 @@ function createRealisticHelmetGeometry(): THREE.BufferGeometry {
     const dirX = horiz > 0.0001 ? ux / horiz : 0;
     const dirZ = horiz > 0.0001 ? uz / horiz : 0;
 
-    const crownTaper = 1 - Math.max(0, uy) * 0.08;
-    let x = ux * 0.228 * crownTaper;
-    let z = uz * 0.278 * crownTaper;
-    let y = uy * 0.264;
+    const crownFlatten = 1 - Math.pow(Math.max(0, uy), 3.2) * 0.12;
+    const crownTaper = 1 - Math.max(0, uy) * 0.06;
+    let x = ux * 0.214 * crownTaper;
+    let z = uz * 0.252 * crownTaper;
+    let y = uy * 0.208 * crownFlatten;
 
-    // Характерный центральный V-гребень промышленной каски
-    const vHalfWidth = 0.142 - Math.max(0, uz) * 0.046;
-    const vCrown =
-      Math.exp(-Math.pow(ux / Math.max(0.072, vHalfWidth), 4)) *
-      smoothstepJS(0.14, 0.5, uy) *
-      smoothstepJS(-0.92, -0.58, uz);
-    const vCrestBead =
-      Math.exp(-Math.pow((Math.abs(ux) - vHalfWidth * 0.86) / 0.032, 2)) *
-      smoothstepJS(0.22, 0.56, uy) *
-      smoothstepJS(0.92, 0.58, uy);
-    const sideStiffener =
-      Math.exp(-Math.pow((Math.abs(ux) - 0.53) / 0.068, 2)) *
-      smoothstepJS(0.2, 0.46, uy) *
-      smoothstepJS(0.86, 0.56, uy);
+    // Чёткий V-образный гребень жёсткости (сужается ко лбу, расширяется к затылку)
+    const vHalfWidth = 0.095 + (1 - uz) * 0.065;
+    const vProfile = 1 - smoothstepJS(vHalfWidth * 0.72, vHalfWidth * 1.12, Math.abs(ux));
+    const vMask =
+      smoothstepJS(0.26, 0.48, uy) *
+      smoothstepJS(-0.92, -0.58, uz) *
+      smoothstepJS(0.84, 0.52, uz);
+    const vGroove =
+      Math.exp(-Math.pow((Math.abs(ux) - vHalfWidth * 1.18) / 0.042, 2)) *
+      smoothstepJS(0.28, 0.52, uy) *
+      smoothstepJS(0.84, 0.5, uz);
 
-    const ridgeBoost = vCrown * 0.028 + vCrestBead * 0.006 + sideStiffener * 0.009;
-    x += ux * ridgeBoost * 0.44;
-    y += Math.max(0.28, uy) * ridgeBoost;
-    z += uz * ridgeBoost * 0.4;
+    // Боковые рёбра жёсткости на висках
+    const templeRib =
+      Math.exp(-Math.pow((Math.abs(ux) - 0.64) / 0.055, 2)) *
+      smoothstepJS(0.2, 0.44, uy) *
+      smoothstepJS(0.76, 0.46, uy);
+
+    const ridgeDelta = vProfile * vMask * 0.024 - vGroove * 0.0065 + templeRib * 0.006;
+    x += ux * ridgeDelta * 0.28;
+    y += Math.max(0.32, uy) * ridgeDelta;
+    z += uz * ridgeDelta * 0.26;
+
+    // Плоский лобовой щиток под эмблему / маркировку
+    const browPad =
+      Math.exp(-Math.pow(ux / 0.24, 2)) *
+      Math.exp(-Math.pow((uz - 0.76) / 0.2, 2)) *
+      smoothstepJS(0.24, 0.42, uy) *
+      smoothstepJS(0.82, 0.56, uy);
+    z -= browPad * 0.006;
 
     // Водоотводный жёлоб и отбортовка по периметру
-    const rimT = smoothstepJS(0.29, -0.15, uy);
-    const gutterOut = Math.pow(rimT, 1.8) * 0.027;
-    const gutterLipUp = Math.exp(-Math.pow((rimT - 0.84) / 0.14, 2)) * 0.0095;
+    const rimT = smoothstepJS(0.25, -0.15, uy);
+    const gutterOut = Math.pow(rimT, 1.75) * 0.025;
+    const gutterCurl = Math.exp(-Math.pow((rimT - 0.85) / 0.13, 2)) * 0.0085;
     x += dirX * gutterOut;
     z += dirZ * gutterOut;
-    y += gutterLipUp;
+    y += gutterCurl;
 
-    // Вытянутый козырёк спереди и удлинённая затылочная часть сзади
+    // Вытянутый, чуть более плоский передний козырёк
     if (dirZ > 0) {
-      const frontMask = Math.pow(dirZ, 2.35);
-      const visorReach = Math.pow(rimT, 1.65) * frontMask * 0.108;
+      const frontMask = Math.pow(dirZ, 2.25);
+      const visorReach = Math.pow(rimT, 1.55) * frontMask * 0.092;
       z += visorReach;
-      y -= visorReach * 0.22;
-      x *= 1 + Math.pow(rimT, 2.0) * frontMask * 0.036;
+      y -= visorReach * 0.14;
+      x *= 1 + Math.pow(rimT, 1.9) * frontMask * 0.04;
     } else {
-      const backMask = Math.pow(-dirZ, 1.85);
-      y -= Math.pow(rimT, 2.0) * backMask * 0.024;
+      const backMask = Math.pow(-dirZ, 1.8);
+      y -= Math.pow(rimT, 2.0) * backMask * 0.022;
     }
 
     if (y < minY) minY = y;
     pos.setXYZ(i, x, y, z);
+
+    // Планарная верхняя проекция UV (v=0 — затылок, v=1 — козырёк)
+    const u = Math.max(0.01, Math.min(0.99, 0.5 + x / 0.56));
+    const v = Math.max(0.01, Math.min(0.99, 0.45 + z / 0.7));
+    uvs[i * 2] = u;
+    uvs[i * 2 + 1] = 1 - v;
   }
 
   for (let i = 0; i < pos.count; i += 1) {
     pos.setY(i, pos.getY(i) - minY);
   }
 
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geo.computeVertexNormals();
   return geo;
 }
@@ -297,15 +317,15 @@ function createCurledPlanGeometry(width: number, depth: number): THREE.BufferGeo
     const z = pos.getZ(i);
     const nx = x / hw;
     const nz = z / hd;
-    const cornerFrontRight = Math.max(0, nx - 0.32) * Math.max(0, nz - 0.32);
-    const cornerFrontLeft = Math.max(0, -nx - 0.44) * Math.max(0, nz - 0.44);
-    const ripple = Math.sin(nx * 2.5 + 0.5) * Math.cos(nz * 2.2) * 0.0018;
+    const cornerFrontRight = Math.max(0, nx - 0.35) * Math.max(0, nz - 0.35);
+    const cornerFrontLeft = Math.max(0, -nx - 0.45) * Math.max(0, nz - 0.45);
+    const ripple = Math.sin(nx * 2.4 + 0.5) * Math.cos(nz * 2.1) * 0.0014;
     const lift =
-      0.0028 +
-      Math.pow(cornerFrontRight, 1.65) * 0.048 +
-      Math.pow(cornerFrontLeft, 1.8) * 0.024 +
+      0.0025 +
+      Math.pow(cornerFrontRight, 1.7) * 0.036 +
+      Math.pow(cornerFrontLeft, 1.8) * 0.02 +
       ripple;
-    pos.setY(i, Math.max(0.0014, lift));
+    pos.setY(i, Math.max(0.0016, lift));
   }
 
   geo.computeVertexNormals();
@@ -363,7 +383,7 @@ function createLampShadeGeometry(): THREE.BufferGeometry {
     new THREE.Vector2(0.304, -0.168),
     new THREE.Vector2(0.29, -0.176),
   ];
-  const geo = new THREE.LatheGeometry(points, 44);
+  const geo = new THREE.LatheGeometry(points, 48);
   geo.computeVertexNormals();
   return geo;
 }
@@ -371,8 +391,8 @@ function createLampShadeGeometry(): THREE.BufferGeometry {
 function createDirectionalBulbMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
-      uColor: { value: new THREE.Color(0xffe6b0) },
-      uWarmCore: { value: new THREE.Color(0xd68c32) },
+      uColor: { value: new THREE.Color(0xffdfa2) },
+      uWarmCore: { value: new THREE.Color(0xc47e2b) },
       uLampDownWorld: { value: new THREE.Vector3(0, -1, 0) },
       uSurge: { value: 0.0 },
     },
@@ -399,12 +419,12 @@ function createDirectionalBulbMaterial(): THREE.ShaderMaterial {
       void main() {
         vec3 viewDir = normalize(cameraPosition - vWorldPos);
         float facingCamera = dot(normalize(uLampDownWorld), viewDir);
-        float directGlow = smoothstep(0.38, 0.88, facingCamera);
+        float directGlow = smoothstep(0.45, 0.92, facingCamera);
         float ndv = max(dot(normalize(vWorldNormal), viewDir), 0.0);
 
-        float surgeBoost = 1.0 + uSurge * 0.25;
-        vec3 baseMat = uWarmCore * (0.20 + 0.14 * ndv) * surgeBoost;
-        vec3 litGlow = mix(uWarmCore, uColor, pow(ndv, 0.7)) * (directGlow * 1.25 * surgeBoost);
+        float surgeBoost = 1.0 + uSurge * 0.2;
+        vec3 baseMat = uWarmCore * (0.18 + 0.12 * ndv) * surgeBoost;
+        vec3 litGlow = mix(uWarmCore, uColor, pow(ndv, 0.8)) * (directGlow * 0.82 * surgeBoost);
         gl_FragColor = vec4(baseMat + litGlow, 1.0);
       }
     `,
@@ -448,19 +468,19 @@ function createSpotlightDustMaterial(
         vec3 dir = toP / max(0.001, dist);
         float cosAng = dot(dir, normalize(uSpotDir));
 
-        float coneMask = smoothstep(0.64, 0.92, cosAng);
-        float distFade = smoothstep(0.14, 0.38, dist) * (1.0 - smoothstep(1.18, 1.95, dist));
-        float deskFade = smoothstep(0.99, 1.07, wp.y);
+        float coneMask = smoothstep(0.62, 0.92, cosAng);
+        float distFade = smoothstep(0.18, 0.46, dist) * (1.0 - smoothstep(1.25, 2.1, dist));
+        float deskFade = smoothstep(0.99, 1.08, wp.y);
 
         float twinkleA = sin(uTime * 1.15 + aPhase) * 0.5 + 0.5;
         float twinkleB = cos(uTime * 2.35 - aPhase * 1.7) * 0.5 + 0.5;
-        float glint = 0.28 + 0.72 * (twinkleA * 0.65 + twinkleB * 0.35);
+        float glint = 0.26 + 0.74 * (twinkleA * 0.65 + twinkleB * 0.35);
 
-        vAlpha = coneMask * distFade * deskFade * glint * (0.42 + uSurge * 0.24);
+        vAlpha = coneMask * distFade * deskFade * glint * (0.36 + uSurge * 0.22);
 
         vec4 mvPos = viewMatrix * wp;
         float camDist = max(1.0, -mvPos.z);
-        gl_PointSize = clamp(aSize * uPixelRatio / camDist, 1.0, 3.4);
+        gl_PointSize = clamp(aSize * uPixelRatio / camDist, 1.0, 3.0);
         gl_Position = projectionMatrix * mvPos;
       }
     `,
@@ -474,12 +494,12 @@ function createSpotlightDustMaterial(
         if (vAlpha < 0.005) discard;
         vec2 p = gl_PointCoord - 0.5;
         float d = length(p);
-        if (d >= 0.48) discard;
+        if (d >= 0.46) discard;
         vec4 tex = texture2D(uMap, gl_PointCoord);
-        float speck = exp(-d * d * 24.0) * smoothstep(0.48, 0.08, d);
-        float alpha = (speck * 0.75 + tex.a * 0.25) * vAlpha;
+        float speck = exp(-d * d * 28.0) * smoothstep(0.46, 0.06, d);
+        float alpha = (speck * 0.8 + tex.a * 0.2) * vAlpha;
         if (alpha < 0.005) discard;
-        gl_FragColor = vec4(uColor, clamp(alpha, 0.0, 0.72));
+        gl_FragColor = vec4(uColor, clamp(alpha, 0.0, 0.65));
       }
     `,
   });
@@ -490,7 +510,7 @@ function createTabletScreenEqMaterial(initialTex: THREE.Texture): THREE.ShaderMa
     uniforms: {
       uMap: { value: initialTex },
       uTime: { value: 0.0 },
-      uBrightness: { value: 0.84 },
+      uBrightness: { value: 0.8 },
       uAccent: { value: new THREE.Color(0xf0b85c) },
       uEqEnergy: { value: 0.85 },
     },
@@ -563,13 +583,13 @@ function createTabletScreenEqMaterial(initialTex: THREE.Texture): THREE.ShaderMa
               inBarX;
 
             vec3 barCol = mix(uAccent * 0.95, vec3(1.0, 0.96, 0.86), pow(inner.y, 1.25) * 0.68);
-            col += barCol * barFill * (1.28 + uEqEnergy * 0.25);
-            col += vec3(1.0, 0.98, 0.92) * peakCap * 1.1;
+            col += barCol * barFill * (1.22 + uEqEnergy * 0.22);
+            col += vec3(1.0, 0.98, 0.92) * peakCap * 1.05;
           }
         }
 
         float ndv = max(dot(normalize(vNormal), normalize(vViewDir)), 0.0);
-        float glassSheen = pow(1.0 - ndv, 3.4) * 0.12;
+        float glassSheen = pow(1.0 - ndv, 3.4) * 0.1;
         col += vec3(0.45, 0.62, 0.78) * glassSheen;
 
         gl_FragColor = vec4(col, 1.0);
@@ -591,11 +611,11 @@ export class IndustrialScene implements SceneContract {
   private readonly pointerVec = new THREE.Vector2();
   private readonly lampDownVec = new THREE.Vector3(0, -1, 0);
   private readonly lampHeadQuat = new THREE.Quaternion();
-  private readonly spotOriginVec = new THREE.Vector3(-1.02, 1.88, -0.28);
-  private readonly spotTargetVec = new THREE.Vector3(-0.02, 0.98, 0.1);
+  private readonly spotOriginVec = new THREE.Vector3(-1.32, 1.9, -0.34);
+  private readonly spotTargetVec = new THREE.Vector3(0.04, 0.98, 0.14);
   private readonly spotDirVec = new THREE.Vector3();
 
-  private readonly sceneFog = new THREE.Fog(0x010203, 5.8, 9.6);
+  private readonly sceneFog = new THREE.Fog(0x010203, 5.8, 9.8);
 
   private lampSpotLight: THREE.SpotLight | null = null;
   private lampShadeGlowLight: THREE.PointLight | null = null;
@@ -624,12 +644,12 @@ export class IndustrialScene implements SceneContract {
   private hoveredObjectId: string | null = null;
 
   private readonly cameraState = {
-    baseX: 0.06,
+    baseX: 0.04,
     baseY: 2.42,
-    baseZ: 4.55,
-    baseLookX: -0.02,
+    baseZ: 4.7,
+    baseLookX: -0.04,
     baseLookY: 0.78,
-    baseLookZ: 0.04,
+    baseLookZ: 0.06,
     menuPullbackZ: 0,
     entryOffsetZ: 0,
     focusOffsetX: 0,
@@ -643,7 +663,7 @@ export class IndustrialScene implements SceneContract {
   private motionMultiplier = 1;
   private currentDpr = 1;
 
-  private lampSurgeCooldown = 8.5;
+  private lampSurgeCooldown = 9.0;
   private lampSurgeAge = -1;
   private lampSurgeDuration = 1.35;
 
@@ -701,25 +721,25 @@ export class IndustrialScene implements SceneContract {
     let fz = 0;
 
     if (focusTarget === 'plan') {
-      fx = -0.5;
+      fx = -0.58;
       fy = 0.04;
-      fz = 0.2;
+      fz = 0.22;
     } else if (focusTarget === 'helmet') {
-      fx = 0.56;
+      fx = 0.58;
       fy = 0.08;
       fz = 0.14;
     } else if (focusTarget === 'tablet') {
-      fx = 0.46;
+      fx = 0.48;
       fy = 0.12;
       fz = -0.22;
     } else if (focusTarget === 'journal') {
-      fx = -0.02;
+      fx = 0.0;
       fy = 0.04;
       fz = 0.06;
     } else if (focusTarget === 'books') {
-      fx = -0.46;
+      fx = -0.54;
       fy = 0.06;
-      fz = -0.2;
+      fz = -0.22;
     }
 
     gsap.killTweensOf(this.cameraState, 'focusOffsetX,focusOffsetY,focusOffsetZ');
@@ -890,29 +910,29 @@ export class IndustrialScene implements SceneContract {
 
     const shadowRes = profile.tier === 'CINEMATIC' || profile.tier === 'HIGH' ? 2048 : 1024;
 
-    // Основной направленный свет настольной лампы — без сторонней фоновой засветки комнаты
-    this.lampSpotLight = new THREE.SpotLight(0xffcf82, 23, 5.6, Math.PI * 0.34, 0.92, 1.95);
+    // Мягкий рассеянный свет лампы (penumbra=1.0, без пересвета бумаги и квадратов Bloom)
+    this.lampSpotLight = new THREE.SpotLight(0xffcf88, 13.5, 6.6, Math.PI * 0.37, 1.0, 1.65);
     this.lampSpotLight.position.copy(this.spotOriginVec);
     this.lampSpotLight.target.position.copy(this.spotTargetVec);
     this.lampSpotLight.castShadow = profile.effects.dynamicShadows !== 'none';
     this.lampSpotLight.shadow.mapSize.set(shadowRes, shadowRes);
-    this.lampSpotLight.shadow.bias = -0.0003;
-    this.lampSpotLight.shadow.normalBias = 0.014;
-    this.lampSpotLight.shadow.radius = 3.5;
+    this.lampSpotLight.shadow.bias = -0.00035;
+    this.lampSpotLight.shadow.normalBias = 0.015;
+    this.lampSpotLight.shadow.radius = 4.5;
 
-    this.lampShadeGlowLight = new THREE.PointLight(0xffb44c, 1.3, 1.65, 2.2);
-    this.lampShadeGlowLight.position.set(-1.04, 1.9, -0.3);
+    this.lampShadeGlowLight = new THREE.PointLight(0xffb85c, 0.72, 1.6, 2.2);
+    this.lampShadeGlowLight.position.set(-1.34, 1.92, -0.35);
 
-    this.deskBounceLight = new THREE.PointLight(0xffb656, 1.25, 2.4, 2.15);
-    this.deskBounceLight.position.set(0.02, 1.24, 0.16);
+    this.deskBounceLight = new THREE.PointLight(0xffba64, 0.56, 2.8, 2.0);
+    this.deskBounceLight.position.set(0.06, 1.32, 0.18);
 
-    // Тонкий холодный контровой свет строго на контур кресла — стены остаются в темноте
-    this.chairRimLight = new THREE.SpotLight(0x7ca2d6, 7.8, 3.6, Math.PI * 0.25, 0.95, 2.0);
-    this.chairRimLight.position.set(1.05, 2.35, -2.15);
-    this.chairRimLight.target.position.set(0.34, 1.05, -1.08);
+    // Аккуратный контровой свет на контур кресла — стены остаются в темноте
+    this.chairRimLight = new THREE.SpotLight(0x7ca2d6, 6.4, 3.6, Math.PI * 0.26, 1.0, 2.0);
+    this.chairRimLight.position.set(1.02, 2.35, -2.15);
+    this.chairRimLight.target.position.set(0.32, 1.05, -1.08);
 
-    this.tabletGlowLight = new THREE.PointLight(0xf0b85c, 0.48, 1.15, 2.2);
-    this.tabletGlowLight.position.set(0.76, 1.18, -0.26);
+    this.tabletGlowLight = new THREE.PointLight(0xf0b85c, 0.36, 1.15, 2.2);
+    this.tabletGlowLight.position.set(0.84, 1.18, -0.26);
 
     this.rootGroup.add(
       this.lampSpotLight,
@@ -935,8 +955,9 @@ export class IndustrialScene implements SceneContract {
           bumpMap: woodTex.bumpMap,
           bumpScale: 0.025,
           roughnessMap: woodTex.roughnessMap,
-          roughness: 0.46,
-          metalness: 0.05,
+          roughness: 0.52,
+          metalness: 0.04,
+          dithering: true,
         }),
       (m) => m.dispose(),
     );
@@ -952,8 +973,9 @@ export class IndustrialScene implements SceneContract {
           bumpScale: 0.008,
           roughnessMap: metalTex.roughnessMap,
           color: 0x262f3b,
-          roughness: 0.36,
-          metalness: 0.78,
+          roughness: 0.42,
+          metalness: 0.74,
+          dithering: true,
         }),
       (m) => m.dispose(),
     );
@@ -967,8 +989,9 @@ export class IndustrialScene implements SceneContract {
           map: metalTex.map,
           roughnessMap: metalTex.roughnessMap,
           color: 0x9aa7b8,
-          roughness: 0.24,
-          metalness: 0.86,
+          roughness: 0.3,
+          metalness: 0.84,
+          dithering: true,
         }),
       (m) => m.dispose(),
     );
@@ -980,8 +1003,9 @@ export class IndustrialScene implements SceneContract {
       () =>
         new THREE.MeshStandardMaterial({
           color: 0xdca956,
-          roughness: 0.24,
-          metalness: 0.88,
+          roughness: 0.28,
+          metalness: 0.85,
+          dithering: true,
         }),
       (m) => m.dispose(),
     );
@@ -996,8 +1020,9 @@ export class IndustrialScene implements SceneContract {
           bumpMap: leatherTex.bumpMap,
           bumpScale: 0.018,
           roughnessMap: leatherTex.roughnessMap,
-          roughness: 0.54,
-          metalness: 0.08,
+          roughness: 0.58,
+          metalness: 0.06,
+          dithering: true,
         }),
       (m) => m.dispose(),
     );
@@ -1015,6 +1040,7 @@ export class IndustrialScene implements SceneContract {
           roughness: 0.96,
           metalness: 0.01,
           color: 0x090c11,
+          dithering: true,
         }),
       (m) => m.dispose(),
     );
@@ -1056,7 +1082,6 @@ export class IndustrialScene implements SceneContract {
       coverRpoTex,
       brassMat,
       leatherMat,
-      darkMetalMat,
       satinSteelMat,
     );
     this.buildInteractiveDeskObjects(
@@ -1085,7 +1110,7 @@ export class IndustrialScene implements SceneContract {
       owner,
       'geometry',
       8192,
-      () => createBeveledSlabGeometry(4.1, 0.112, 2.02, 0.055, 0.018, 12),
+      () => createBeveledSlabGeometry(4.24, 0.112, 2.04, 0.055, 0.018, 12),
       (g) => g.dispose(),
     );
     const deskTop = new THREE.Mesh(deskTopGeo, woodMat);
@@ -1098,33 +1123,34 @@ export class IndustrialScene implements SceneContract {
       owner,
       'geometry',
       512,
-      () => new THREE.BoxGeometry(3.8, 0.004, 0.01),
+      () => new THREE.BoxGeometry(3.92, 0.004, 0.01),
       (g) => g.dispose(),
     );
     const inlayFront = new THREE.Mesh(inlayFrontGeo, brassMat);
-    inlayFront.position.set(0, 0.9765, 0.92);
+    inlayFront.position.set(0, 0.9765, 0.93);
 
     const underFrameGeo = this.registry.acquire(
       'office:deskFrameGeo',
       owner,
       'geometry',
       2048,
-      () => createBeveledSlabGeometry(3.68, 0.072, 1.62, 0.02, 0.008, 6),
+      () => createBeveledSlabGeometry(3.8, 0.072, 1.62, 0.02, 0.008, 6),
       (g) => g.dispose(),
     );
     const underFrame = new THREE.Mesh(underFrameGeo, metalMat);
     underFrame.position.set(0, 0.835, 0);
 
+    // Коврик точно под центральным журналом (x: -0.70..+0.74) — не задевает чертёж и каску
     const blotterGeo = this.registry.acquire(
       'office:blotterGeo',
       owner,
       'geometry',
       4096,
-      () => createBeveledSlabGeometry(1.74, 0.014, 1.04, 0.044, 0.004, 10),
+      () => createBeveledSlabGeometry(1.44, 0.012, 0.94, 0.04, 0.004, 10),
       (g) => g.dispose(),
     );
     const blotter = new THREE.Mesh(blotterGeo, leatherMat);
-    blotter.position.set(0.02, 0.981, 0.1);
+    blotter.position.set(0.02, 0.982, 0.14);
     blotter.receiveShadow = true;
 
     const blotterTrimGeo = this.registry.acquire(
@@ -1132,7 +1158,7 @@ export class IndustrialScene implements SceneContract {
       owner,
       'geometry',
       512,
-      () => new THREE.EdgesGeometry(new THREE.BoxGeometry(1.68, 0.002, 0.98)),
+      () => new THREE.EdgesGeometry(new THREE.BoxGeometry(1.38, 0.002, 0.88)),
       (g) => g.dispose(),
     );
     const blotterTrimMat = this.registry.acquire(
@@ -1140,11 +1166,11 @@ export class IndustrialScene implements SceneContract {
       owner,
       'material',
       256,
-      () => new THREE.LineBasicMaterial({ color: 0x6f5534, transparent: true, opacity: 0.45 }),
+      () => new THREE.LineBasicMaterial({ color: 0x6f5534, transparent: true, opacity: 0.42 }),
       (m) => m.dispose(),
     );
     const blotterTrim = new THREE.LineSegments(blotterTrimGeo, blotterTrimMat);
-    blotterTrim.position.set(0.02, 0.9885, 0.1);
+    blotterTrim.position.set(0.02, 0.9885, 0.14);
 
     const legPostGeo = this.registry.acquire(
       'office:legPostGeo',
@@ -1191,8 +1217,8 @@ export class IndustrialScene implements SceneContract {
       this.rootGroup.add(group);
     };
 
-    addLegAssembly(-1.74);
-    addLegAssembly(1.74);
+    addLegAssembly(-1.82);
+    addLegAssembly(1.82);
     this.rootGroup.add(deskTop, inlayFront, underFrame, blotter, blotterTrim);
   }
 
@@ -1203,8 +1229,8 @@ export class IndustrialScene implements SceneContract {
     steelMat: THREE.MeshStandardMaterial,
   ): void {
     const chair = new THREE.Group();
-    chair.position.set(0.36, 0, -1.12);
-    chair.rotation.y = -0.36;
+    chair.position.set(0.32, 0, -1.12);
+    chair.rotation.y = -0.34;
 
     const seatGeo = this.registry.acquire(
       'office:chairSeatGeo',
@@ -1449,7 +1475,7 @@ export class IndustrialScene implements SceneContract {
     brassMat: THREE.MeshStandardMaterial,
   ): void {
     const lamp = new THREE.Group();
-    lamp.position.set(-1.38, 0.976, -0.44);
+    lamp.position.set(-1.68, 0.976, -0.5);
 
     const baseGeo = this.registry.acquire(
       'office:lampBaseGeo',
@@ -1459,11 +1485,11 @@ export class IndustrialScene implements SceneContract {
       () => {
         const pts = [
           new THREE.Vector2(0, 0),
-          new THREE.Vector2(0.25, 0),
-          new THREE.Vector2(0.248, 0.02),
-          new THREE.Vector2(0.222, 0.044),
-          new THREE.Vector2(0.165, 0.056),
-          new THREE.Vector2(0.058, 0.062),
+          new THREE.Vector2(0.23, 0),
+          new THREE.Vector2(0.228, 0.02),
+          new THREE.Vector2(0.205, 0.044),
+          new THREE.Vector2(0.152, 0.056),
+          new THREE.Vector2(0.055, 0.062),
           new THREE.Vector2(0, 0.062),
         ];
         return new THREE.LatheGeometry(pts, 36);
@@ -1523,10 +1549,11 @@ export class IndustrialScene implements SceneContract {
       owner,
       'geometry',
       2048,
-      () => new THREE.SphereGeometry(0.056, 18, 14),
+      () => new THREE.SphereGeometry(0.054, 18, 14),
       (g) => g.dispose(),
     );
 
+    // Сдержанный внутренний отражатель плафона без резкого пересвета и артефактов Bloom
     this.shadeInnerMat = this.registry.acquire(
       'office:lampShadeInnerMat',
       owner,
@@ -1534,12 +1561,13 @@ export class IndustrialScene implements SceneContract {
       512,
       () =>
         new THREE.MeshStandardMaterial({
-          color: 0xf4d29a,
-          emissive: 0xffb24c,
-          emissiveIntensity: 0.44,
-          roughness: 0.34,
-          metalness: 0.62,
+          color: 0xd9b984,
+          emissive: 0xd48f38,
+          emissiveIntensity: 0.2,
+          roughness: 0.56,
+          metalness: 0.35,
           side: THREE.BackSide,
+          dithering: true,
         }),
       (m) => m.dispose(),
     );
@@ -1562,7 +1590,7 @@ export class IndustrialScene implements SceneContract {
         owner,
         'geometry',
         1024,
-        () => new THREE.TorusGeometry(0.232, 0.0075, 10, 36),
+        () => new THREE.TorusGeometry(0.214, 0.007, 10, 36),
         (g) => g.dispose(),
       ),
       brassMat,
@@ -1571,7 +1599,7 @@ export class IndustrialScene implements SceneContract {
     baseRing.position.y = 0.026;
 
     const toggleSwitch = new THREE.Mesh(switchGeo, brassMat);
-    toggleSwitch.position.set(0.125, 0.058, 0.1);
+    toggleSwitch.position.set(0.115, 0.058, 0.09);
     toggleSwitch.rotation.z = -0.25;
 
     const arm1A = new THREE.Mesh(arm1Geo, metalMat);
@@ -1596,7 +1624,7 @@ export class IndustrialScene implements SceneContract {
 
     const headGroup = new THREE.Group();
     headGroup.position.set(0.35, 0.96, 0.15);
-    headGroup.rotation.set(0.08, 0.22, 0.52);
+    headGroup.rotation.set(0.06, 0.24, 0.44);
     this.lampHeadGroup = headGroup;
 
     const shadeOuter = new THREE.Mesh(shadeGeo, metalMat);
@@ -1610,7 +1638,7 @@ export class IndustrialScene implements SceneContract {
         owner,
         'geometry',
         1024,
-        () => new THREE.TorusGeometry(0.302, 0.01, 10, 40),
+        () => new THREE.TorusGeometry(0.302, 0.01, 10, 44),
         (g) => g.dispose(),
       ),
       brassMat,
@@ -1668,7 +1696,7 @@ export class IndustrialScene implements SceneContract {
       owner,
       'geometry',
       2048,
-      () => createBeveledSlabGeometry(0.56, 0.009, 0.72, 0.014, 0.003, 6),
+      () => createBeveledSlabGeometry(0.52, 0.009, 0.66, 0.014, 0.003, 6),
       (g) => g.dispose(),
     );
     const pagesBlockGeo = this.registry.acquire(
@@ -1676,7 +1704,7 @@ export class IndustrialScene implements SceneContract {
       owner,
       'geometry',
       1024,
-      () => new THREE.BoxGeometry(0.532, 0.044, 0.692),
+      () => new THREE.BoxGeometry(0.494, 0.044, 0.634),
       (g) => g.dispose(),
     );
     const spineGeo = this.registry.acquire(
@@ -1685,7 +1713,7 @@ export class IndustrialScene implements SceneContract {
       'geometry',
       1024,
       () => {
-        const g = new THREE.CylinderGeometry(0.032, 0.032, 0.72, 16, 1, false, Math.PI, Math.PI);
+        const g = new THREE.CylinderGeometry(0.032, 0.032, 0.66, 16, 1, false, Math.PI, Math.PI);
         g.rotateX(Math.PI / 2);
         return g;
       },
@@ -1712,8 +1740,9 @@ export class IndustrialScene implements SceneContract {
       () =>
         new THREE.MeshStandardMaterial({
           map: coverTex,
-          roughness: 0.54,
-          metalness: 0.08,
+          roughness: 0.6,
+          metalness: 0.06,
+          dithering: true,
         }),
       (m) => m.dispose(),
     );
@@ -1725,8 +1754,9 @@ export class IndustrialScene implements SceneContract {
       () =>
         new THREE.MeshStandardMaterial({
           color: spineHex,
-          roughness: 0.6,
-          metalness: 0.06,
+          roughness: 0.64,
+          metalness: 0.05,
+          dithering: true,
         }),
       (m) => m.dispose(),
     );
@@ -1738,8 +1768,9 @@ export class IndustrialScene implements SceneContract {
       () =>
         new THREE.MeshStandardMaterial({
           map: pageEdgesTex,
-          roughness: 0.86,
+          roughness: 0.9,
           metalness: 0.0,
+          dithering: true,
         }),
       (m) => m.dispose(),
     );
@@ -1759,14 +1790,14 @@ export class IndustrialScene implements SceneContract {
     pagesBlock.receiveShadow = true;
 
     const spine = new THREE.Mesh(spineGeo, bindingMat);
-    spine.position.set(-0.268, 0.0305, 0);
+    spine.position.set(-0.248, 0.0305, 0);
     spine.castShadow = true;
 
     book.add(bottomBoard, topBoard, pagesBlock, spine);
 
-    for (const zBand of [-0.26, -0.1, 0.1, 0.26]) {
+    for (const zBand of [-0.24, -0.09, 0.09, 0.24]) {
       const band = new THREE.Mesh(spineBandGeo, brassMat);
-      band.position.set(-0.268, 0.0305, zBand);
+      band.position.set(-0.248, 0.0305, zBand);
       book.add(band);
     }
 
@@ -1788,10 +1819,10 @@ export class IndustrialScene implements SceneContract {
       () =>
         new THREE.MeshPhysicalMaterial({
           color: 0x101722,
-          roughness: 0.16,
+          roughness: 0.18,
           metalness: 0.12,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.08,
+          clearcoat: 0.9,
+          clearcoatRoughness: 0.1,
         }),
       (m) => m.dispose(),
     );
@@ -1952,19 +1983,18 @@ export class IndustrialScene implements SceneContract {
     coverRpoTex: THREE.CanvasTexture,
     brassMat: THREE.MeshStandardMaterial,
     leatherMat: THREE.MeshStandardMaterial,
-    _darkMetalMat: THREE.MeshStandardMaterial,
     steelMat: THREE.MeshStandardMaterial,
   ): void {
     const journalGroup = new THREE.Group();
-    journalGroup.position.set(-0.03, 0.988, 0.13);
-    journalGroup.rotation.y = 0.06;
+    journalGroup.position.set(0.02, 0.9885, 0.14);
+    journalGroup.rotation.y = 0.04;
 
     const coverBackGeo = this.registry.acquire(
       'office:openCoverGeo',
       owner,
       'geometry',
       4096,
-      () => createBeveledSlabGeometry(1.22, 0.016, 0.7, 0.018, 0.004, 8),
+      () => createBeveledSlabGeometry(1.18, 0.016, 0.66, 0.018, 0.004, 8),
       (g) => g.dispose(),
     );
     const spineBridgeGeo = this.registry.acquire(
@@ -1973,7 +2003,7 @@ export class IndustrialScene implements SceneContract {
       'geometry',
       1024,
       () => {
-        const g = new THREE.CylinderGeometry(0.024, 0.024, 0.7, 14, 1, false, 0, Math.PI);
+        const g = new THREE.CylinderGeometry(0.024, 0.024, 0.66, 14, 1, false, 0, Math.PI);
         g.rotateX(Math.PI / 2);
         g.rotateZ(Math.PI / 2);
         return g;
@@ -1985,7 +2015,7 @@ export class IndustrialScene implements SceneContract {
       owner,
       'geometry',
       512,
-      () => new THREE.BoxGeometry(0.052, 0.019, 0.052),
+      () => new THREE.BoxGeometry(0.048, 0.019, 0.048),
       (g) => g.dispose(),
     );
     const openPagesTopGeo = this.registry.acquire(
@@ -2012,8 +2042,9 @@ export class IndustrialScene implements SceneContract {
       () =>
         new THREE.MeshStandardMaterial({
           map: openJournalTex,
-          roughness: 0.84,
-          metalness: 0.01,
+          roughness: 0.94,
+          metalness: 0.0,
+          dithering: true,
         }),
       (m) => m.dispose(),
     );
@@ -2025,8 +2056,9 @@ export class IndustrialScene implements SceneContract {
       () =>
         new THREE.MeshStandardMaterial({
           map: pageEdgesTex,
-          roughness: 0.88,
+          roughness: 0.9,
           metalness: 0.0,
+          dithering: true,
         }),
       (m) => m.dispose(),
     );
@@ -2041,10 +2073,10 @@ export class IndustrialScene implements SceneContract {
     spineBridge.scale.set(1.2, 0.42, 1);
 
     for (const [cx, cz] of [
-      [-0.585, -0.325],
-      [0.585, -0.325],
-      [-0.585, 0.325],
-      [0.585, 0.325],
+      [-0.566, -0.306],
+      [0.566, -0.306],
+      [-0.566, 0.306],
+      [0.566, 0.306],
     ] as const) {
       const tip = new THREE.Mesh(cornerTipGeo, brassMat);
       tip.position.set(cx, 0.009, cz);
@@ -2060,7 +2092,6 @@ export class IndustrialScene implements SceneContract {
     pagesTop.position.y = 0.0168;
     pagesTop.receiveShadow = true;
 
-    // Красная тканевая закладка-ляссе, выходящая из ложбинки корешка
     const ribbonGeo = this.registry.acquire(
       'office:ribbonGeo',
       owner,
@@ -2069,11 +2100,11 @@ export class IndustrialScene implements SceneContract {
       () => {
         const creaseX = (JOURNAL_CREASE_RATIO - 0.5) * JOURNAL_PAGES_WIDTH;
         const curve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(creaseX, 0.022, -0.31),
+          new THREE.Vector3(creaseX, 0.022, -0.3),
           new THREE.Vector3(creaseX + 0.004, 0.0215, 0.02),
-          new THREE.Vector3(creaseX + 0.014, 0.0225, 0.31),
-          new THREE.Vector3(creaseX + 0.028, 0.006, 0.37),
-          new THREE.Vector3(creaseX + 0.052, 0.002, 0.445),
+          new THREE.Vector3(creaseX + 0.014, 0.0225, 0.3),
+          new THREE.Vector3(creaseX + 0.028, 0.006, 0.36),
+          new THREE.Vector3(creaseX + 0.048, 0.002, 0.425),
         ]);
         return new THREE.TubeGeometry(curve, 22, 0.007, 6, false);
       },
@@ -2084,16 +2115,15 @@ export class IndustrialScene implements SceneContract {
       owner,
       'material',
       256,
-      () => new THREE.MeshStandardMaterial({ color: 0xa4241e, roughness: 0.72 }),
+      () => new THREE.MeshStandardMaterial({ color: 0xa4241e, roughness: 0.74 }),
       (m) => m.dispose(),
     );
     const ribbon = new THREE.Mesh(ribbonGeo, ribbonMat);
     ribbon.scale.set(1.5, 0.36, 1);
 
-    // Детализированная ручка, точно лежащая на кривизне правой страницы журнала
     const penGroup = this.buildDetailedPen(owner, brassMat, steelMat);
-    const penX = 0.28;
-    const penZ = 0.14;
+    const penX = 0.27;
+    const penZ = 0.13;
     const pageSurfaceY = 0.0168 + sampleOpenJournalHeight(penX, penZ);
     const slopeRight =
       (sampleOpenJournalHeight(penX + 0.08, penZ - 0.06) -
@@ -2107,17 +2137,18 @@ export class IndustrialScene implements SceneContract {
       owner,
       'geometry',
       1024,
-      () => createBeveledSlabGeometry(0.46, 0.007, 0.044, 0.005, 0.002, 4),
+      () => createBeveledSlabGeometry(0.44, 0.007, 0.042, 0.005, 0.002, 4),
       (g) => g.dispose(),
     );
     const ruler = new THREE.Mesh(rulerGeo, brassMat);
-    ruler.position.set(0.16, 0.005, 0.44);
-    ruler.rotation.y = -0.07;
+    ruler.position.set(0.16, 0.005, 0.4);
+    ruler.rotation.y = -0.06;
     ruler.castShadow = true;
 
     journalGroup.add(coverBack, spineBridge, pagesBlock, pagesTop, ribbon, penGroup, ruler);
     this.rootGroup.add(journalGroup);
 
+    // Стопка из 3 книг сдвинута влево-назад с чистым зазором от журнала, коврика и лампы
     const bookBase = this.buildClosedBook(
       owner,
       'rpo',
@@ -2126,8 +2157,8 @@ export class IndustrialScene implements SceneContract {
       0x2b1a1c,
       brassMat,
     );
-    bookBase.position.set(-0.82, 0.976, -0.34);
-    bookBase.rotation.y = 0.26;
+    bookBase.position.set(-1.12, 0.976, -0.36);
+    bookBase.rotation.y = 0.22;
 
     const bookMid = this.buildClosedBook(
       owner,
@@ -2137,8 +2168,8 @@ export class IndustrialScene implements SceneContract {
       0x241b2e,
       brassMat,
     );
-    bookMid.position.set(-0.8, 1.037, -0.33);
-    bookMid.rotation.y = 0.18;
+    bookMid.position.set(-1.1, 1.037, -0.35);
+    bookMid.rotation.y = 0.15;
 
     const bookTop = this.buildClosedBook(
       owner,
@@ -2148,8 +2179,8 @@ export class IndustrialScene implements SceneContract {
       0x16283d,
       brassMat,
     );
-    bookTop.position.set(-0.78, 1.098, -0.31);
-    bookTop.rotation.y = 0.09;
+    bookTop.position.set(-1.08, 1.098, -0.33);
+    bookTop.rotation.y = 0.08;
 
     this.rootGroup.add(bookBase, bookMid, bookTop);
   }
@@ -2166,7 +2197,7 @@ export class IndustrialScene implements SceneContract {
       owner,
       'geometry',
       2048,
-      () => new THREE.CylinderGeometry(0.118, 0.118, 0.068, 28, 1, true, -0.82, 1.64),
+      () => new THREE.CylinderGeometry(0.114, 0.114, 0.064, 28, 1, true, -0.82, 1.64),
       (g) => g.dispose(),
     );
     const rimGeo = this.registry.acquire(
@@ -2175,7 +2206,7 @@ export class IndustrialScene implements SceneContract {
       'geometry',
       1024,
       () => {
-        const g = new THREE.TorusGeometry(0.121, 0.0085, 8, 24, 1.68);
+        const g = new THREE.TorusGeometry(0.117, 0.008, 8, 24, 1.68);
         g.rotateX(Math.PI / 2);
         g.rotateY(Math.PI / 2 - 0.84);
         return g;
@@ -2187,7 +2218,7 @@ export class IndustrialScene implements SceneContract {
       owner,
       'geometry',
       512,
-      () => new THREE.CylinderGeometry(0.014, 0.014, 0.066, 12),
+      () => new THREE.CylinderGeometry(0.013, 0.013, 0.062, 12),
       (g) => g.dispose(),
     );
     const strapGeo = this.registry.acquire(
@@ -2197,14 +2228,14 @@ export class IndustrialScene implements SceneContract {
       1024,
       () => {
         const curve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(-0.088, 0.036, 0.074),
-          new THREE.Vector3(-0.14, 0.016, -0.02),
-          new THREE.Vector3(-0.07, 0.01, -0.11),
-          new THREE.Vector3(0.07, 0.01, -0.11),
-          new THREE.Vector3(0.14, 0.016, -0.02),
-          new THREE.Vector3(0.088, 0.036, 0.074),
+          new THREE.Vector3(-0.084, 0.034, 0.072),
+          new THREE.Vector3(-0.132, 0.014, -0.02),
+          new THREE.Vector3(-0.066, 0.009, -0.105),
+          new THREE.Vector3(0.066, 0.009, -0.105),
+          new THREE.Vector3(0.132, 0.014, -0.02),
+          new THREE.Vector3(0.084, 0.034, 0.072),
         ]);
-        return new THREE.TubeGeometry(curve, 22, 0.009, 6, false);
+        return new THREE.TubeGeometry(curve, 22, 0.0085, 6, false);
       },
       (g) => g.dispose(),
     );
@@ -2218,11 +2249,11 @@ export class IndustrialScene implements SceneContract {
         new THREE.MeshPhysicalMaterial({
           color: 0xd4ecff,
           transparent: true,
-          opacity: 0.44,
-          roughness: 0.06,
-          metalness: 0.05,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.05,
+          opacity: 0.42,
+          roughness: 0.08,
+          metalness: 0.04,
+          clearcoat: 0.9,
+          clearcoatRoughness: 0.08,
           side: THREE.DoubleSide,
         }),
       (m) => m.dispose(),
@@ -2236,7 +2267,7 @@ export class IndustrialScene implements SceneContract {
         new THREE.MeshStandardMaterial({
           color: 0x1b222c,
           emissive: 0xd99b26,
-          emissiveIntensity: 0.02,
+          emissiveIntensity: 0.0,
           roughness: 0.56,
           metalness: 0.14,
         }),
@@ -2244,32 +2275,32 @@ export class IndustrialScene implements SceneContract {
     );
 
     const lens = new THREE.Mesh(lensGeo, lensMat);
-    lens.position.y = 0.042;
+    lens.position.y = 0.04;
     lens.castShadow = true;
 
     const topRim = new THREE.Mesh(rimGeo, this.gogglesFrameMat);
-    topRim.position.y = 0.076;
+    topRim.position.y = 0.072;
     const bottomRim = new THREE.Mesh(rimGeo, this.gogglesFrameMat);
     bottomRim.position.y = 0.008;
 
     const leftCap = new THREE.Mesh(sideCapGeo, this.gogglesFrameMat);
-    leftCap.position.set(-0.088, 0.042, 0.08);
+    leftCap.position.set(-0.084, 0.04, 0.076);
     const rightCap = new THREE.Mesh(sideCapGeo, this.gogglesFrameMat);
-    rightCap.position.set(0.088, 0.042, 0.08);
+    rightCap.position.set(0.084, 0.04, 0.076);
 
     const leftVent = new THREE.Mesh(sideCapGeo, brassMat);
     leftVent.scale.set(0.45, 0.35, 0.45);
-    leftVent.position.set(-0.095, 0.042, 0.08);
+    leftVent.position.set(-0.091, 0.04, 0.076);
     const rightVent = new THREE.Mesh(sideCapGeo, brassMat);
     rightVent.scale.set(0.45, 0.35, 0.45);
-    rightVent.position.set(0.095, 0.042, 0.08);
+    rightVent.position.set(0.091, 0.04, 0.076);
 
     const strap = new THREE.Mesh(strapGeo, this.gogglesFrameMat);
     strap.scale.set(1, 0.55, 1);
 
     goggles.add(lens, topRim, bottomRim, leftCap, rightCap, leftVent, rightVent, strap);
-    goggles.position.set(0.68, 0.976, 0.48);
-    goggles.rotation.y = -0.34;
+    goggles.position.set(0.92, 0.977, 0.62);
+    goggles.rotation.y = -0.45;
     return goggles;
   }
 
@@ -2285,12 +2316,13 @@ export class IndustrialScene implements SceneContract {
     steelMat: THREE.MeshStandardMaterial,
     brassMat: THREE.MeshStandardMaterial,
   ): void {
+    // Чертёж участка с карандашом и пресс-папье — полностью левее коврика (без проваливания)
     const planGeo = this.registry.acquire(
       'office:planGeo',
       owner,
       'geometry',
       4096,
-      () => createCurledPlanGeometry(0.76, 0.54),
+      () => createCurledPlanGeometry(0.72, 0.52),
       (g) => g.dispose(),
     );
     this.planMat = this.registry.acquire(
@@ -2302,10 +2334,11 @@ export class IndustrialScene implements SceneContract {
         new THREE.MeshStandardMaterial({
           map: planTex,
           emissive: 0xd99b26,
-          emissiveIntensity: 0.03,
-          roughness: 0.66,
-          metalness: 0.02,
+          emissiveIntensity: 0.02,
+          roughness: 0.72,
+          metalness: 0.01,
           side: THREE.DoubleSide,
+          dithering: true,
         }),
       (m) => m.dispose(),
     );
@@ -2317,11 +2350,11 @@ export class IndustrialScene implements SceneContract {
       () => {
         const pts = [
           new THREE.Vector2(0, 0),
-          new THREE.Vector2(0.046, 0),
-          new THREE.Vector2(0.044, 0.016),
-          new THREE.Vector2(0.036, 0.026),
-          new THREE.Vector2(0.018, 0.031),
-          new THREE.Vector2(0, 0.031),
+          new THREE.Vector2(0.044, 0),
+          new THREE.Vector2(0.042, 0.015),
+          new THREE.Vector2(0.034, 0.024),
+          new THREE.Vector2(0.018, 0.029),
+          new THREE.Vector2(0, 0.029),
         ];
         return new THREE.LatheGeometry(pts, 24);
       },
@@ -2332,7 +2365,7 @@ export class IndustrialScene implements SceneContract {
       owner,
       'geometry',
       512,
-      () => new THREE.CylinderGeometry(0.0052, 0.0052, 0.27, 6),
+      () => new THREE.CylinderGeometry(0.0052, 0.0052, 0.26, 6),
       (g) => g.dispose(),
     );
     const pencilMat = this.registry.acquire(
@@ -2340,7 +2373,7 @@ export class IndustrialScene implements SceneContract {
       owner,
       'material',
       256,
-      () => new THREE.MeshStandardMaterial({ color: 0xe6a628, roughness: 0.48 }),
+      () => new THREE.MeshStandardMaterial({ color: 0xe6a628, roughness: 0.52 }),
       (m) => m.dispose(),
     );
 
@@ -2350,24 +2383,24 @@ export class IndustrialScene implements SceneContract {
     planSheet.castShadow = true;
     planSheet.receiveShadow = true;
     const paperweight = new THREE.Mesh(weightGeo, brassMat);
-    paperweight.position.set(-0.26, 0.003, -0.17);
+    paperweight.position.set(-0.24, 0.004, -0.15);
     paperweight.castShadow = true;
     const pencil = new THREE.Mesh(pencilGeo, pencilMat);
-    pencil.rotation.set(Math.PI / 2, 0, 0.42);
-    pencil.position.set(0.17, 0.01, -0.13);
+    pencil.rotation.set(Math.PI / 2, 0, 0.36);
+    pencil.position.set(0.14, 0.011, -0.1);
     pencil.castShadow = true;
 
     this.planGroup.add(planSheet, paperweight, pencil);
-    this.planGroup.position.set(-0.96, 0.976, 0.38);
-    this.planGroup.rotation.y = 0.2;
+    this.planGroup.position.set(-1.18, 0.977, 0.42);
+    this.planGroup.rotation.y = 0.14;
     this.rootGroup.add(this.planGroup);
 
-    // Белая защитная каска со следами эксплуатации (потёртости, микроцарапины, пыль у жёлоба)
+    // Реалистичная белая защитная каска (СОМЗ-55 / MSA V-Gard) с внутренней оснасткой и храповиком
     const helmetShellGeo = this.registry.acquire(
       'office:helmetShellGeo',
       owner,
       'geometry',
-      16384,
+      24576,
       () => createRealisticHelmetGeometry(),
       (g) => g.dispose(),
     );
@@ -2380,15 +2413,16 @@ export class IndustrialScene implements SceneContract {
         new THREE.MeshPhysicalMaterial({
           map: helmetTex.map,
           bumpMap: helmetTex.bumpMap,
-          bumpScale: 0.011,
+          bumpScale: 0.012,
           roughnessMap: helmetTex.roughnessMap,
           color: 0xffffff,
           emissive: 0xd99b26,
           emissiveIntensity: 0.0,
-          roughness: 0.42,
-          metalness: 0.02,
-          clearcoat: 0.62,
-          clearcoatRoughness: 0.24,
+          roughness: 0.52,
+          metalness: 0.01,
+          clearcoat: 0.28,
+          clearcoatRoughness: 0.36,
+          dithering: true,
         }),
       (m) => m.dispose(),
     );
@@ -2399,26 +2433,19 @@ export class IndustrialScene implements SceneContract {
       256,
       () =>
         new THREE.MeshStandardMaterial({
-          color: 0x101318,
-          roughness: 0.84,
+          color: 0x10141a,
+          roughness: 0.86,
           metalness: 0.04,
           side: THREE.BackSide,
         }),
       (m) => m.dispose(),
     );
-    const helmetStripeMat = this.registry.acquire(
-      'office:helmetStripeMat',
+    const harnessMat = this.registry.acquire(
+      'office:helmetStrapMat',
       owner,
       'material',
       256,
-      () =>
-        new THREE.MeshStandardMaterial({
-          color: 0xcbd5e1,
-          emissive: 0x9ab3cc,
-          emissiveIntensity: 0.04,
-          roughness: 0.28,
-          metalness: 0.55,
-        }),
+      () => new THREE.MeshStandardMaterial({ color: 0x191e26, roughness: 0.78 }),
       (m) => m.dispose(),
     );
     const headbandGeo = this.registry.acquire(
@@ -2427,7 +2454,19 @@ export class IndustrialScene implements SceneContract {
       'geometry',
       1024,
       () => {
-        const g = new THREE.TorusGeometry(0.21, 0.013, 8, 30);
+        const g = new THREE.TorusGeometry(0.196, 0.011, 8, 32);
+        g.rotateX(Math.PI / 2);
+        return g;
+      },
+      (g) => g.dispose(),
+    );
+    const ratchetGeo = this.registry.acquire(
+      'office:helmetRatchetGeo',
+      owner,
+      'geometry',
+      512,
+      () => {
+        const g = new THREE.CylinderGeometry(0.022, 0.022, 0.014, 16);
         g.rotateX(Math.PI / 2);
         return g;
       },
@@ -2438,42 +2477,8 @@ export class IndustrialScene implements SceneContract {
       owner,
       'geometry',
       512,
-      () => new THREE.BoxGeometry(0.013, 0.034, 0.054),
+      () => new THREE.BoxGeometry(0.014, 0.032, 0.05),
       (g) => g.dispose(),
-    );
-    const stripeGeo = this.registry.acquire(
-      'office:helmetStripeGeo',
-      owner,
-      'geometry',
-      1024,
-      () => new THREE.CylinderGeometry(0.239, 0.247, 0.018, 16, 1, true, -0.46, 0.92),
-      (g) => g.dispose(),
-    );
-    const strapGeo = this.registry.acquire(
-      'office:helmetStrapGeo',
-      owner,
-      'geometry',
-      1024,
-      () => {
-        const curve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(-0.205, 0.034, 0.03),
-          new THREE.Vector3(-0.255, 0.012, 0.16),
-          new THREE.Vector3(-0.13, 0.008, 0.34),
-          new THREE.Vector3(0.08, 0.008, 0.37),
-          new THREE.Vector3(0.225, 0.014, 0.2),
-          new THREE.Vector3(0.205, 0.034, 0.03),
-        ]);
-        return new THREE.TubeGeometry(curve, 22, 0.007, 6, false);
-      },
-      (g) => g.dispose(),
-    );
-    const strapMat = this.registry.acquire(
-      'office:helmetStrapMat',
-      owner,
-      'material',
-      256,
-      () => new THREE.MeshStandardMaterial({ color: 0x161a21, roughness: 0.84 }),
-      (m) => m.dispose(),
     );
 
     this.helmetGroup = new THREE.Group();
@@ -2484,54 +2489,43 @@ export class IndustrialScene implements SceneContract {
     helmetShell.receiveShadow = true;
 
     const helmetLiner = new THREE.Mesh(helmetShellGeo, helmetLinerMat);
-    helmetLiner.scale.set(0.965, 0.965, 0.965);
-    helmetLiner.position.y = 0.006;
+    helmetLiner.scale.set(0.968, 0.968, 0.968);
+    helmetLiner.position.y = 0.005;
 
-    const headband = new THREE.Mesh(headbandGeo, strapMat);
-    headband.position.y = 0.034;
-    headband.scale.set(0.95, 1, 1.12);
+    const headband = new THREE.Mesh(headbandGeo, harnessMat);
+    headband.position.y = 0.028;
+    headband.scale.set(0.94, 1, 1.12);
 
-    const slotRight = new THREE.Mesh(slotGeo, strapMat);
-    slotRight.position.set(0.233, 0.056, 0.01);
-    const slotLeft = new THREE.Mesh(slotGeo, strapMat);
-    slotLeft.position.set(-0.233, 0.056, 0.01);
+    const ratchetDial = new THREE.Mesh(ratchetGeo, harnessMat);
+    ratchetDial.position.set(0, 0.028, -0.228);
 
-    const stripeRight = new THREE.Mesh(stripeGeo, helmetStripeMat);
-    stripeRight.position.set(0, 0.084, -0.01);
-    stripeRight.rotation.y = Math.PI * 0.5;
-    stripeRight.scale.set(1.06, 1, 0.96);
-
-    const stripeLeft = new THREE.Mesh(stripeGeo, helmetStripeMat);
-    stripeLeft.position.set(0, 0.084, -0.01);
-    stripeLeft.rotation.y = -Math.PI * 0.5;
-    stripeLeft.scale.set(1.06, 1, 0.96);
-
-    const chinStrap = new THREE.Mesh(strapGeo, strapMat);
-    chinStrap.scale.set(1, 0.45, 1);
+    const slotRight = new THREE.Mesh(slotGeo, harnessMat);
+    slotRight.position.set(0.222, 0.048, 0.01);
+    const slotLeft = new THREE.Mesh(slotGeo, harnessMat);
+    slotLeft.position.set(-0.222, 0.048, 0.01);
 
     this.helmetGroup.add(
       helmetShell,
       helmetLiner,
       headband,
+      ratchetDial,
       slotRight,
       slotLeft,
-      stripeRight,
-      stripeLeft,
-      chinStrap,
     );
-    this.helmetGroup.position.set(1.04, 0.977, 0.24);
-    this.helmetGroup.rotation.y = -0.64;
+    this.helmetGroup.position.set(1.16, 0.977, 0.24);
+    this.helmetGroup.rotation.y = -0.78;
     this.rootGroup.add(this.helmetGroup);
 
     this.gogglesGroup = this.buildSafetyGoggles(owner, brassMat);
     this.rootGroup.add(this.gogglesGroup);
 
+    // Планшет: бамперы строго за пределами экрана и ниже уровня стекла (без проступания уголков)
     const tabletBodyGeo = this.registry.acquire(
       'office:tabletBodyGeo',
       owner,
       'geometry',
       4096,
-      () => createBeveledSlabGeometry(0.68, 0.022, 0.47, 0.036, 0.006, 12),
+      () => createBeveledSlabGeometry(0.68, 0.02, 0.47, 0.034, 0.005, 12),
       (g) => g.dispose(),
     );
     const bumperGeo = this.registry.acquire(
@@ -2539,7 +2533,7 @@ export class IndustrialScene implements SceneContract {
       owner,
       'geometry',
       1024,
-      () => createBeveledSlabGeometry(0.084, 0.028, 0.084, 0.022, 0.006, 6),
+      () => createBeveledSlabGeometry(0.046, 0.022, 0.046, 0.014, 0.004, 6),
       (g) => g.dispose(),
     );
     const tabletBezelGeo = this.registry.acquire(
@@ -2547,7 +2541,7 @@ export class IndustrialScene implements SceneContract {
       owner,
       'geometry',
       4096,
-      () => createBeveledSlabGeometry(0.654, 0.006, 0.444, 0.028, 0.002, 10),
+      () => createBeveledSlabGeometry(0.648, 0.005, 0.438, 0.026, 0.002, 10),
       (g) => g.dispose(),
     );
     const screenGeo = this.registry.acquire(
@@ -2555,7 +2549,7 @@ export class IndustrialScene implements SceneContract {
       owner,
       'geometry',
       512,
-      () => new THREE.PlaneGeometry(0.598, 0.388),
+      () => new THREE.PlaneGeometry(0.59, 0.382),
       (g) => g.dispose(),
     );
     const tabletGlassMat = this.registry.acquire(
@@ -2566,10 +2560,10 @@ export class IndustrialScene implements SceneContract {
       () =>
         new THREE.MeshPhysicalMaterial({
           color: 0x070a10,
-          roughness: 0.08,
+          roughness: 0.1,
           metalness: 0.08,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.06,
+          clearcoat: 0.9,
+          clearcoatRoughness: 0.08,
         }),
       (m) => m.dispose(),
     );
@@ -2625,21 +2619,21 @@ export class IndustrialScene implements SceneContract {
     const tabletBody = new THREE.Mesh(tabletBodyGeo, steelMat);
     tabletBody.castShadow = true;
     const tabletBezel = new THREE.Mesh(tabletBezelGeo, tabletGlassMat);
-    tabletBezel.position.y = 0.011;
+    tabletBezel.position.y = 0.0115;
     const tabletScreen = new THREE.Mesh(screenGeo, this.tabletScreenMat);
     tabletScreen.rotation.x = -Math.PI / 2;
-    tabletScreen.position.y = 0.0148;
+    tabletScreen.position.y = 0.0165;
     const powerBtn = new THREE.Mesh(btnGeo, brassMat);
     powerBtn.position.set(0.21, 0, -0.236);
 
     for (const [bx, bz] of [
-      [-0.31, -0.205],
-      [0.31, -0.205],
-      [-0.31, 0.205],
-      [0.31, 0.205],
+      [-0.326, -0.221],
+      [0.326, -0.221],
+      [-0.326, 0.221],
+      [0.326, 0.221],
     ] as const) {
-      const bumper = new THREE.Mesh(bumperGeo, strapMat);
-      bumper.position.set(bx, 0, bz);
+      const bumper = new THREE.Mesh(bumperGeo, harnessMat);
+      bumper.position.set(bx, -0.001, bz);
       tabletDeck.add(bumper);
     }
 
@@ -2659,8 +2653,8 @@ export class IndustrialScene implements SceneContract {
     standLip.rotation.x = 0.56;
 
     this.tabletGroup.add(standBase, standArm, standLip, tabletDeck);
-    this.tabletGroup.position.set(0.84, 0.976, -0.34);
-    this.tabletGroup.rotation.y = -0.44;
+    this.tabletGroup.position.set(0.92, 0.976, -0.36);
+    this.tabletGroup.rotation.y = -0.4;
     this.rootGroup.add(this.tabletGroup);
 
     this.interactiveRoots = [this.planGroup, this.helmetGroup, this.gogglesGroup, this.tabletGroup];
@@ -2677,7 +2671,7 @@ export class IndustrialScene implements SceneContract {
       this.dustMotes = [];
     }
 
-    const count = Math.round(115 * Math.max(0.25, profile.effects.particleDensity));
+    const count = Math.round(110 * Math.max(0.25, profile.effects.particleDensity));
     if (count <= 0) return;
 
     const tex = this.registry.acquire(
@@ -2700,11 +2694,11 @@ export class IndustrialScene implements SceneContract {
       const axisY = this.spotOriginVec.y + (this.spotTargetVec.y - this.spotOriginVec.y) * t;
       const axisZ = this.spotOriginVec.z + (this.spotTargetVec.z - this.spotOriginVec.z) * t;
 
-      const spread = 0.12 + t * 0.72;
+      const spread = 0.12 + t * 0.74;
       const ang = Math.random() * Math.PI * 2;
       const r = Math.sqrt(Math.random()) * spread;
       const bx = axisX + Math.cos(ang) * r;
-      const by = Math.max(1.04, Math.min(1.86, axisY + (Math.random() - 0.5) * 0.22));
+      const by = Math.max(1.04, Math.min(1.88, axisY + (Math.random() - 0.5) * 0.22));
       const bz = axisZ + Math.sin(ang) * r;
 
       this.dustMotes.push({
@@ -2728,7 +2722,7 @@ export class IndustrialScene implements SceneContract {
       pos[i3] = bx;
       pos[i3 + 1] = by;
       pos[i3 + 2] = bz;
-      sizes[i] = 2.6 + Math.random() * 2.8;
+      sizes[i] = 2.4 + Math.random() * 2.5;
       phases[i] = Math.random() * Math.PI * 2;
     }
 
@@ -2818,38 +2812,36 @@ export class IndustrialScene implements SceneContract {
     this.camera.aspect = aspect;
 
     if (aspect < 0.65) {
-      // Узкий портрет смартфона: вмещаем лампу слева, журнал, белую каску и планшет целиком в верхнее окно
-      this.camera.fov = 48;
-      this.cameraState.baseX = -0.06;
-      this.cameraState.baseY = 2.82;
-      this.cameraState.baseZ = 7.25;
-      this.cameraState.baseLookX = -0.06;
-      this.cameraState.baseLookY = 0.36;
-      this.cameraState.baseLookZ = 0.05;
-      this.sceneFog.near = 8.4;
-      this.sceneFog.far = 12.6;
+      // Узкий экран смартфона: вся столешница от лампы до белой каски в кадре с запасом
+      this.camera.fov = 52;
+      this.cameraState.baseX = -0.1;
+      this.cameraState.baseY = 2.95;
+      this.cameraState.baseZ = 7.85;
+      this.cameraState.baseLookX = -0.1;
+      this.cameraState.baseLookY = 0.44;
+      this.cameraState.baseLookZ = 0.06;
+      this.sceneFog.near = 9.0;
+      this.sceneFog.far = 13.6;
     } else if (aspect < 0.92) {
-      // Широкий портрет / планшет
-      this.camera.fov = 44;
-      this.cameraState.baseX = 0.0;
-      this.cameraState.baseY = 2.6;
-      this.cameraState.baseZ = 5.75;
-      this.cameraState.baseLookX = -0.04;
-      this.cameraState.baseLookY = 0.56;
-      this.cameraState.baseLookZ = 0.04;
-      this.sceneFog.near = 6.9;
-      this.sceneFog.far = 10.9;
+      this.camera.fov = 45;
+      this.cameraState.baseX = -0.04;
+      this.cameraState.baseY = 2.66;
+      this.cameraState.baseZ = 6.1;
+      this.cameraState.baseLookX = -0.06;
+      this.cameraState.baseLookY = 0.58;
+      this.cameraState.baseLookZ = 0.05;
+      this.sceneFog.near = 7.2;
+      this.sceneFog.far = 11.4;
     } else {
-      // Десктоп: стол и лампа сидят точно по центру видимого окна сцены над текстовым блоком
       this.camera.fov = 40;
-      this.cameraState.baseX = 0.06;
+      this.cameraState.baseX = 0.04;
       this.cameraState.baseY = 2.42;
-      this.cameraState.baseZ = 4.55;
-      this.cameraState.baseLookX = -0.02;
-      this.cameraState.baseLookY = 0.76;
-      this.cameraState.baseLookZ = 0.04;
+      this.cameraState.baseZ = 4.7;
+      this.cameraState.baseLookX = -0.04;
+      this.cameraState.baseLookY = 0.78;
+      this.cameraState.baseLookZ = 0.06;
       this.sceneFog.near = 5.8;
-      this.sceneFog.far = 9.6;
+      this.sceneFog.far = 9.8;
     }
 
     this.camera.updateProjectionMatrix();
@@ -2889,16 +2881,16 @@ export class IndustrialScene implements SceneContract {
     }
 
     if (this.lampSpotLight) {
-      this.lampSpotLight.intensity = 23 + surgeValue * 5.2;
+      this.lampSpotLight.intensity = 13.5 + surgeValue * 2.6;
     }
     if (this.lampShadeGlowLight) {
-      this.lampShadeGlowLight.intensity = 1.3 + surgeValue * 0.36;
+      this.lampShadeGlowLight.intensity = 0.72 + surgeValue * 0.2;
     }
     if (this.deskBounceLight) {
-      this.deskBounceLight.intensity = 1.25 + surgeValue * 0.3;
+      this.deskBounceLight.intensity = 0.56 + surgeValue * 0.14;
     }
     if (this.shadeInnerMat) {
-      this.shadeInnerMat.emissiveIntensity = 0.44 + surgeValue * 0.16;
+      this.shadeInnerMat.emissiveIntensity = 0.2 + surgeValue * 0.08;
     }
 
     if (this.lampHeadGroup && this.lampBulbMat) {
@@ -2958,42 +2950,35 @@ export class IndustrialScene implements SceneContract {
 
     const lerpRate = Math.min(1, deltaTimeSec * 6);
 
-    if (this.planGroup && this.planMat) {
+    // Предметы остаются плотно на столе (без всплытия при наведении), меняется только лёгкий отклик
+    if (this.planMat) {
       const hovered = this.hoveredObjectId === 'obj-barrier';
-      const targetY = hovered ? 1.015 : 0.976;
-      this.planGroup.position.y += (targetY - this.planGroup.position.y) * lerpRate;
       this.planMat.emissive.setHex(
         this.resolved ? 0x45c486 : this.zoneChecked ? 0xf06565 : 0xd99b26,
       );
-      this.planMat.emissiveIntensity = hovered ? 0.32 : 0.03;
+      this.planMat.emissiveIntensity = hovered ? 0.22 : 0.02;
     }
 
-    if (this.helmetGroup && this.helmetMat) {
+    if (this.helmetMat) {
       const hovered = this.hoveredObjectId === 'obj-helmet';
-      const targetY = hovered ? 1.035 : 0.977;
-      this.helmetGroup.position.y += (targetY - this.helmetGroup.position.y) * lerpRate;
       this.helmetMat.emissive.setHex(
         this.resolved ? 0x45c486 : this.ppeChecked ? 0xd94848 : 0xd99b26,
       );
       this.helmetMat.emissiveIntensity = hovered
-        ? 0.16
+        ? 0.12
         : this.resolved || this.ppeChecked
-          ? 0.09
+          ? 0.07
           : 0.0;
     }
 
-    if (this.gogglesGroup && this.gogglesFrameMat) {
+    if (this.gogglesFrameMat) {
       const hovered = this.hoveredObjectId === 'obj-goggles';
-      const targetY = hovered ? 1.018 : 0.976;
-      this.gogglesGroup.position.y += (targetY - this.gogglesGroup.position.y) * lerpRate;
       this.gogglesFrameMat.emissive.setHex(this.resolved ? 0x45c486 : 0xd99b26);
-      this.gogglesFrameMat.emissiveIntensity = hovered ? 0.32 : 0.02;
+      this.gogglesFrameMat.emissiveIntensity = hovered ? 0.24 : 0.0;
     }
 
-    if (this.tabletGroup && this.tabletScreenMat) {
+    if (this.tabletScreenMat) {
       const hovered = this.hoveredObjectId === 'obj-supervisor';
-      const targetY = hovered ? 1.018 : 0.976;
-      this.tabletGroup.position.y += (targetY - this.tabletGroup.position.y) * lerpRate;
 
       const uMap = this.tabletScreenMat.uniforms['uMap'];
       const uTime = this.tabletScreenMat.uniforms['uTime'];
@@ -3011,14 +2996,15 @@ export class IndustrialScene implements SceneContract {
 
       if (uTime) uTime.value = this.elapsedSec;
       if (uBrightness) {
-        uBrightness.value = hovered ? 1.08 : this.resolved ? 0.92 : 0.84;
+        uBrightness.value = hovered ? 0.96 : this.resolved ? 0.86 : 0.8;
       }
       if (uAccent) {
         (uAccent.value as THREE.Color).setHex(this.resolved ? 0x3fd293 : 0xf0b85c);
       }
       if (uEqEnergy) {
         const targetEnergy = this.motionMultiplier > 0 ? (hovered ? 1.0 : 0.78) : 0.18;
-        uEqEnergy.value += (targetEnergy - (uEqEnergy.value as number)) * lerpRate;
+        const curEnergy = Number(uEqEnergy.value) || 0;
+        uEqEnergy.value = curEnergy + (targetEnergy - curEnergy) * lerpRate;
       }
 
       if (this.tabletGlowLight) {
@@ -3029,8 +3015,8 @@ export class IndustrialScene implements SceneContract {
     const targetX =
       this.cameraState.baseX +
       this.cameraState.focusOffsetX * 0.45 +
-      this.pointerX * 0.36 * this.motionMultiplier;
-    const targetY = this.cameraState.baseY + this.pointerY * 0.18 * this.motionMultiplier;
+      this.pointerX * 0.34 * this.motionMultiplier;
+    const targetY = this.cameraState.baseY + this.pointerY * 0.16 * this.motionMultiplier;
     const targetZ =
       this.cameraState.baseZ + this.cameraState.menuPullbackZ + this.cameraState.entryOffsetZ;
 
