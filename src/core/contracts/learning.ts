@@ -56,6 +56,27 @@ export interface LessonSelfCheck {
   readonly explanation: string;
 }
 
+export interface LessonComparisonTable {
+  readonly id: string;
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly columns: readonly string[];
+  readonly rows: ReadonlyArray<readonly string[]>;
+  readonly footnote?: string;
+}
+
+export interface LessonDeepDiveBlock {
+  readonly id: string;
+  readonly tag: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly paragraphs?: readonly string[];
+  readonly bullets?: readonly string[];
+  readonly comparisonTable?: LessonComparisonTable;
+  readonly legalNote?: string;
+  readonly defaultOpen?: boolean;
+}
+
 export interface Lesson {
   readonly id: string;
   readonly lessonVersion: string;
@@ -69,6 +90,7 @@ export interface Lesson {
     readonly heading: string;
     readonly paragraphs: readonly string[];
   }>;
+  readonly deepDives?: readonly LessonDeepDiveBlock[];
   readonly demonstration: {
     readonly title: string;
     readonly steps: readonly string[];
