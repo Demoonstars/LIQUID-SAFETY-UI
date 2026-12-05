@@ -4,25 +4,22 @@ on:
   workflow_dispatch:
     inputs:
       voice:
-        description: 'Голос диктора'
+        description: 'Голос диктора Silero v4 RU (eugene/aidar — мужские, xenia/baya — женские)'
         required: true
-        default: 'ru-RU-DmitryNeural'
+        default: 'eugene'
         type: choice
         options:
-          - ru-RU-DmitryNeural
-          - ru-RU-SvetlanaNeural
-      rate:
-        description: 'Скорость речи (например: -2%, +0%, +4%)'
-        required: true
-        default: '-2%'
-        type: string
+          - eugene
+          - aidar
+          - xenia
+          - baya
       force:
         description: 'Перезаписать уже существующие MP3'
         required: false
         default: false
         type: boolean
       only:
-        description: 'Фильтр по части clipId (оставьте пустым для всех клипов)'
+        description: 'Фильтр по части clipId (оставьте пустым для всех 59 клипов)'
         required: false
         default: ''
         type: string
@@ -36,7 +33,7 @@ concurrency:
 
 jobs:
   generate-voice:
-    name: Синтез студийной озвучки и коммит в main
+    name: Синтез студийной озвучки (Silero Neural TTS) и коммит в main
     runs-on: ubuntu-latest
 
     steps:
@@ -59,17 +56,26 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install edge-tts
-        run: python -m pip install --upgrade pip edge-tts
+      - name: Ensure ffmpeg is installed
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+
+      - name: Install PyTorch CPU and num2words
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+          python -m pip install numpy num2words
 
       - name: Generate MP3 voiceovers and update voiceManifest.ts
         env:
           VOICE_NAME: ${{ inputs.voice }}
-          VOICE_RATE: ${{ inputs.rate }}
           VOICE_FORCE: ${{ inputs.force }}
           VOICE_ONLY: ${{ inputs.only }}
         run: |
-          args=("--voice=$VOICE_NAME" "--rate=$VOICE_RATE")
+          args=("--engine=silero" "--voice=$VOICE_NAME")
           if [ "$VOICE_FORCE" = "true" ]; then
             args+=(--force)
           fi
@@ -90,5 +96,5 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore(voice): обновлена студийная нейро-озвучка"
+          git commit -m "chore(voice): обновлена нейро-озвучка Silero v4 RU"
           git push origin HEAD:main
