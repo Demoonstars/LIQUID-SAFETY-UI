@@ -3281,4 +3281,109 @@ dialog.fullscreen-menu[open] .menu-nav li {
   .hero-title {
     font-size: clamp(1.35rem, 3.4vw, 2.2rem);
   }
+
+  .route-back-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  margin-bottom: var(--space-4);
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(244, 247, 252, 0.12);
+  background: rgba(7, 12, 22, 0.54);
+  backdrop-filter: var(--glass-blur-soft);
+  -webkit-backdrop-filter: var(--glass-blur-soft);
+}
+
+.route-back-btn {
+  min-height: 36px;
+  padding: 6px 14px;
+  font-size: 0.82rem;
+  border-color: color-mix(in srgb, var(--world-accent, var(--accent-primary)) 46%, rgba(255, 255, 255, 0.16));
+  background: color-mix(in srgb, var(--world-accent, var(--accent-primary)) 12%, rgba(9, 15, 27, 0.72));
+}
+
+.route-back-arrow {
+  font-family: var(--font-mono);
+  color: var(--world-accent, var(--accent-primary));
+  transition: transform 200ms var(--ease-expressive);
+}
+
+.route-back-btn:hover .route-back-arrow,
+.route-back-btn:focus-visible .route-back-arrow {
+  transform: translateX(-3px);
+}
+
+.route-breadcrumbs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  min-width: 0;
+  max-width: 100%;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.route-breadcrumb-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.route-breadcrumb-sep {
+  opacity: 0.45;
+}
+
+.route-breadcrumb-link {
+  color: var(--text-secondary);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 220px;
+}
+
+.route-breadcrumb-link:hover,
+.route-breadcrumb-link:focus-visible {
+  color: var(--accent-primary);
+}
+
+.route-breadcrumb-current {
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 260px;
+}
+
+[data-focus-mode='true'] .route-back-bar,
+[data-high-contrast='true'] .route-back-bar {
+  background: var(--surface-elevated);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+@media (max-width: 640px) {
+  .route-back-bar {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+  .route-back-btn {
+    width: 100%;
+    justify-content: flex-start;
+    font-size: 0.8rem;
+  }
+  .route-breadcrumbs {
+    display: none;
+  }
+}
 }
