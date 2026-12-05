@@ -1,7 +1,28 @@
 import { useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
+import type { AssessmentMode, CompletionStatus } from '@/core/contracts/learning';
 import type { MotionPreference, QualityPreference } from '@/core/contracts/preferences';
 import { useAppState } from '@/core/state/AppStateContext';
+import {
+  ALL_COURSES,
+  getAssessmentById,
+  getLessonById,
+  getScenarioById,
+} from '@/courses/catalog';
+
+const LESSON_STATUS_LABELS: Readonly<Record<CompletionStatus, string>> = {
+  viewed: 'Просмотрен',
+  completed: 'Освоен',
+  assessment_passed: 'Проверка пройдена',
+  practice_pending: 'Ожидает очной практики',
+  verified: 'Подтверждён',
+  outdated: 'Требует обновления',
+};
+
+const ASSESSMENT_MODE_LABELS: Readonly<Record<AssessmentMode, string>> = {
+  training: 'Тренировочный режим',
+  exam: 'Итоговая проверка',
+};
 
 export function SettingsPage() {
   const { snapshot, effective, updatePreferences } = useAppState();
@@ -88,7 +109,10 @@ export function SettingsPage() {
         </label>
 
         <div className="panel stack-md">
-          <label className="switch-row" style={{ border: 'none', padding: 0, background: 'transparent' }}>
+          <label
+            className="switch-row"
+            style={{ border: 'none', padding: 0, background: 'transparent' }}
+          >
             <span className="switch-copy">
               <strong>Атмосферная музыка и отклики</strong>
               <span className="muted" style={{ fontSize: '0.9rem' }}>
@@ -149,7 +173,10 @@ export function ProfilePage() {
     event.target.value = '';
   };
 
-  const lessonList = Object.values(snapshot.lessons);
+  const lessonList = Object.values(snapshot.lessons).sort((a, b) =>
+    b.updatedAt.localeCompare(a.updatedAt),
+  );
+  const scenarioEntries = Object.entries(snapshot.scenarios);
 
   return (
     <div className="stack-lg">
@@ -184,42 +211,136 @@ export function ProfilePage() {
       </section>
 
       <section className="reading-surface stack-md">
-        <h2 style={{ margin: 0 }}>Уроки ({lessonList.length})</h2>
+        <h2 style={{ margin: 0 }}>Изученные уроки ({lessonList.length})</h2>
         {lessonList.length === 0 ? (
           <p className="muted" style={{ margin: 0 }}>
             Вы ещё не открывали уроки.{' '}
-            <Link to="/courses/workplace-risks-and-ppe">Перейти к курсу</Link>
+            <Link to="/directions/occupational-safety">Перейти в «Охрану труда»</Link>
           </p>
         ) : (
-          lessonList.map((rec) => (
-            <div key={rec.lessonId} className="panel">
-              <strong>{rec.lessonId}</strong>
-              <span className="muted">
-                Статус: {rec.status} · Версия: {rec.lessonVersion} · Закладка:{' '}
-                {rec.bookmarked ? 'да' : 'нет'}
-              </span>
-            </div>
-          ))
+          lessonList.map((rec) => {
+            const lesson = getLessonById(rec.lessonId);
+            const course = lesson
+              ? ALL_COURSES.find((c) => c.id === lesson.courseId) ?? null
+              : null;
+            const statusText = LESSON_STATUS_LABELS[rec.status] ?? rec.status;
+            const isDone =
+              rec.status === 'completed' ||
+              rec.status === 'verified' ||
+              rec.status === 'assessment_passed' ||
+              rec.selfCheckPassed;
+            const lessonPath =
+              course && lesson ? `/courses/${course.slug}/lessons/${lesson.slug}` : null;
+
+            return (
+              <div key={rec.lessonId} className="panel profile-item-row">
+                <div className="stack-md" style={{ gap: '6px' }}>
+                  <div className="btn-row" style={{ alignItems: 'center' }}>
+                    <span className={isDone ? 'badge badge-ok' : 'badge'}>{statusText}</span>
+                    {rec.bookmarked && <span className="badge badge-warn">В закладках ★</span>}
+                  </div>
+                  <strong>{lesson?.title ?? rec.lessonId}</strong>
+                  {course && (
+                    <span className="muted" style={{ fontSize: '0.88rem' }}>
+                      Курс: {course.title}
+                    </span>
+                  )}
+                  <span className="muted" style={{ fontSize: '0.86rem' }}>
+                    Версия урока: {rec.lessonVersion} · Обновлено:{' '}
+                    {new Date(rec.updatedAt).toLocaleString('ru-RU')}
+                  </span>
+                </div>
+                {lessonPath && (
+                  <div className="profile-item-action">
+                    <Link to={lessonPath} className="btn">
+                      {isDone ? 'Повторить урок' : 'Продолжить урок'}
+                    </Link>
+                  </div>
+                )}
+              </div>
+            );
+          })
         )}
       </section>
 
+      {scenarioEntries.length > 0 && (
+        <section className="reading-surface stack-md">
+          <h2 style={{ margin: 0 }}>Практические тренажёры ({scenarioEntries.length})</h2>
+          {scenarioEntries.map(([scenarioId, run]) => {
+            const spec = getScenarioById(scenarioId);
+            const outcomeLabel =
+              run.outcome === 'success'
+                ? 'Пройдено безопасно'
+                : run.outcome === 'critical_failure'
+                  ? 'Остановлен (критическая ошибка)'
+                  : 'В процессе';
+            const badgeClass =
+              run.outcome === 'success'
+                ? 'badge badge-ok'
+                : run.outcome === 'critical_failure'
+                  ? 'badge badge-danger'
+                  : 'badge';
+
+            return (
+              <div key={scenarioId} className="panel profile-item-row">
+                <div className="stack-md" style={{ gap: '6px' }}>
+                  <span className={badgeClass}>{outcomeLabel}</span>
+                  <strong>{spec?.title ?? scenarioId}</strong>
+                  <span className="muted" style={{ fontSize: '0.88rem' }}>
+                    Баллы: {run.score}
+                    {spec ? ` из ${spec.maxScore}` : ''} · Версия: {run.scenarioVersion}
+                  </span>
+                </div>
+                <div className="profile-item-action">
+                  <Link to={`/simulators/${scenarioId}`} className="btn">
+                    {run.finished ? 'Пройти снова' : 'Продолжить тренажёр'}
+                  </Link>
+                </div>
+              </div>
+            );
+          })}
+        </section>
+      )}
+
       <section className="reading-surface stack-md">
-        <h2 style={{ margin: 0 }}>История тестирования ({snapshot.attempts.length})</h2>
+        <h2 style={{ margin: 0 }}>История самопроверок ({snapshot.attempts.length})</h2>
         {snapshot.attempts.length === 0 ? (
-          <p className="muted" style={{ margin: 0 }}>Попыток пока нет.</p>
+          <p className="muted" style={{ margin: 0 }}>
+            Попыток пока нет.
+          </p>
         ) : (
-          snapshot.attempts.map((att) => (
-            <div key={att.attemptId} className="panel">
-              <strong>
-                {att.scorePercent}% — {att.passed ? 'Пройдено (ознакомительно)' : 'Не пройдено'}
-              </strong>
-              <span className="muted">
-                Режим: {att.mode} · Критических ошибок: {att.criticalErrorsCount} · Версия курса:{' '}
-                {att.courseVersion} · Версия теста: {att.assessmentVersion} ·{' '}
-                {new Date(att.completedAt).toLocaleString('ru-RU')}
-              </span>
-            </div>
-          ))
+          snapshot.attempts.map((att) => {
+            const spec = getAssessmentById(att.assessmentId);
+            const modeLabel = ASSESSMENT_MODE_LABELS[att.mode] ?? att.mode;
+
+            return (
+              <div key={att.attemptId} className="panel profile-item-row">
+                <div className="stack-md" style={{ gap: '6px' }}>
+                  <div className="btn-row" style={{ alignItems: 'center' }}>
+                    <span className={att.passed ? 'badge badge-ok' : 'badge badge-danger'}>
+                      {att.passed ? 'Пройдено (ознакомительно)' : 'Не пройдено'}
+                    </span>
+                    <span className="badge">{modeLabel}</span>
+                  </div>
+                  <strong>
+                    {att.scorePercent}% — {spec?.title ?? att.assessmentId}
+                  </strong>
+                  <span className="muted" style={{ fontSize: '0.86rem' }}>
+                    Критических ошибок: {att.criticalErrorsCount} · Версия курса:{' '}
+                    {att.courseVersion} · Версия теста: {att.assessmentVersion} ·{' '}
+                    {new Date(att.completedAt).toLocaleString('ru-RU')}
+                  </span>
+                </div>
+                {spec && (
+                  <div className="profile-item-action">
+                    <Link to={`/tests/${spec.id}`} className="btn btn-ghost">
+                      Открыть тест
+                    </Link>
+                  </div>
+                )}
+              </div>
+            );
+          })
         )}
       </section>
     </div>
