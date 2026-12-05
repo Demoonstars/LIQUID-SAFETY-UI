@@ -2293,6 +2293,130 @@ input[type='checkbox'].toggle-switch:checked::after {
   color: var(--text-secondary);
 }
 
+.section-voice-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+}
+
+.deep-dive-voice-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.voice-control-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
+.voice-btn {
+  position: relative;
+  overflow: hidden;
+  min-height: 36px;
+  padding: 6px 13px;
+  font-size: 0.78rem;
+  font-family: var(--font-mono);
+  letter-spacing: 0.04em;
+  border-color: rgba(244, 247, 252, 0.2);
+  background: rgba(8, 14, 25, 0.62);
+}
+
+.voice-control-wrap.is-compact .voice-btn {
+  min-height: 34px;
+  padding: 5px 11px;
+  font-size: 0.74rem;
+}
+
+.voice-btn.is-active {
+  border-color: color-mix(in srgb, var(--world-accent, var(--accent-primary)) 82%, #ffffff);
+  background: color-mix(in srgb, var(--world-accent, var(--accent-primary)) 18%, rgba(8, 14, 25, 0.78));
+  color: #fff3d6;
+  box-shadow: 0 0 18px color-mix(in srgb, var(--world-accent, var(--accent-primary)) 26%, transparent);
+}
+
+.voice-stop-btn {
+  min-height: 34px;
+  min-width: 34px;
+  padding: 4px 8px;
+  font-size: 0.72rem;
+  border-color: rgba(244, 247, 252, 0.22);
+  background: rgba(8, 14, 25, 0.68);
+}
+
+.voice-wave {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+  width: 12px;
+  flex-shrink: 0;
+}
+
+.voice-wave span {
+  display: block;
+  width: 2.5px;
+  height: 12px;
+  border-radius: 2px;
+  background: currentColor;
+  transform-origin: bottom center;
+  transform: scaleY(0.35);
+  opacity: 0.78;
+}
+
+.voice-wave span:nth-child(2) {
+  transform: scaleY(0.7);
+}
+
+.voice-wave span:nth-child(3) {
+  transform: scaleY(0.45);
+}
+
+.voice-btn[data-voice-state='playing'] .voice-wave span {
+  animation: voiceBarBounce 0.9s ease-in-out infinite;
+  opacity: 1;
+}
+
+.voice-btn[data-voice-state='playing'] .voice-wave span:nth-child(2) {
+  animation-delay: 160ms;
+}
+
+.voice-btn[data-voice-state='playing'] .voice-wave span:nth-child(3) {
+  animation-delay: 320ms;
+}
+
+@keyframes voiceBarBounce {
+  0%,
+  100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.voice-progress-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  transform-origin: left center;
+  background: linear-gradient(90deg, var(--accent-primary), #fff1cc);
+  pointer-events: none;
+}
+
+[data-motion='none'] .voice-btn[data-voice-state='playing'] .voice-wave span,
+[data-focus-mode='true'] .voice-btn[data-voice-state='playing'] .voice-wave span {
+  animation: none;
+  transform: scaleY(0.75);
+}
+
 [data-focus-mode='true'] .deep-dive-card,
 [data-focus-mode='true'] .deep-dive-toolbar,
 [data-focus-mode='true'] .table-scroll-wrap,
