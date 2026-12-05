@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { voiceNarrator } from '@/audio/voiceNarrator';
+import { VoiceReadButton } from '@/components/VoiceReadButton';
+import type { Lesson, LessonDeepDiveBlock } from '@/core/contracts/learning';
 import { useAppState } from '@/core/state/AppStateContext';
 import { experienceBus } from '@/core/state/experienceBus';
 import { getLessonById, getLessonBySlugs, getNormativeRefs } from '@/courses/catalog';
@@ -24,6 +27,57 @@ function buildInitialDeepDiveState(
     map[item.id] = Boolean(item.defaultOpen);
   }
   return map;
+}
+
+function buildDeepDiveSpeechText(block: LessonDeepDiveBlock): string {
+  const parts: string[] = [block.title];
+  if (block.paragraphs) {
+    parts.push(...block.paragraphs);
+  }
+  if (block.bullets) {
+    parts.push(...block.bullets);
+  }
+  if (block.comparisonTable) {
+    const tbl = block.comparisonTable;
+    parts.push(tbl.title);
+    for (const row of tbl.rows) {
+      const cells = row
+        .map((cell, idx) => {
+          const col = tbl.columns[idx] ?? '';
+          return col ? `${col}: ${cell}` : cell;
+        })
+        .join('. ');
+      parts.push(cells);
+    }
+    if (tbl.footnote) {
+      parts.push(tbl.footnote);
+    }
+  }
+  if (block.legalNote) {
+    parts.push(`Правовая основа: ${block.legalNote}`);
+  }
+  return parts.join('. ');
+}
+
+function buildLessonSpeechMap(lesson: Lesson) {
+  const goal = `Учебная цель. ${lesson.learningObjective}`;
+  const explain = lesson.explanation
+    .map((b) => `${b.heading}. ${b.paragraphs.join(' ')}`)
+    .join(' ');
+  const demo = `${lesson.demonstration.title}. ${lesson.demonstration.steps
+    .map((s, idx) => `Шаг ${idx + 1}. ${s}`)
+    .join(' ')} ${lesson.demonstration.visualCaption}`;
+  const mistake = `Типичная ошибка. Заблуждение: ${lesson.commonMistake.myth} Риск: ${lesson.commonMistake.risk} Правильное действие: ${lesson.commonMistake.correctAction}`;
+  const practicalCase = `Разбор производственной ситуации. Ситуация: ${lesson.practicalCase.situation} Анализ: ${lesson.practicalCase.analysis} Вывод: ${lesson.practicalCase.takeaway}`;
+  const org = lesson.organizationScopeNote
+    ? `Особенности вашей организации и рабочего места. ${lesson.organizationScopeNote}`
+    : '';
+  const summary = `Краткая памятка. ${lesson.keyTakeaways.join(' ')}`;
+  const full = [lesson.title, goal, explain, demo, mistake, practicalCase, org, summary]
+    .filter(Boolean)
+    .join(' ');
+
+  return { goal, explain, demo, mistake, practicalCase, org, summary, full };
 }
 
 export function LessonPage() {
@@ -54,6 +108,8 @@ export function LessonPage() {
     [lesson],
   );
 
+  const speechMap = useMemo(() => (lesson ? buildLessonSpeechMap(lesson) : null), [lesson]);
+
   const nextLesson = useMemo(() => {
     if (!course || !lesson) return null;
     const allIds = course.modules.flatMap((mod) => mod.lessonIds);
@@ -68,6 +124,10 @@ export function LessonPage() {
     setChecked(false);
     setMobileTocOpen(false);
     setOpenDeepDives(buildInitialDeepDiveState(lesson?.deepDives));
+    voiceNarrator.stop();
+    return () => {
+      voiceNarrator.stop();
+    };
   }, [lesson?.id, lesson?.deepDives]);
 
   useEffect(() => {
@@ -82,7 +142,7 @@ export function LessonPage() {
     });
   }, [lesson, existingProgress, upsertLessonProgress]);
 
-  if (!lesson || !course) {
+  if (!lesson || !course || !speechMap) {
     return (
       <section className="reading-surface stack-md">
         <h1>Урок не найден</h1>
@@ -219,6 +279,13 @@ export function LessonPage() {
             <span className={existingProgress?.status === 'completed' ? 'badge badge-ok' : 'badge'}>
               {existingProgress?.status === 'completed' ? 'Освоен' : 'В процессе'}
             </span>
+            <VoiceReadButton
+              clipId={`${lesson.id}__full`}
+              text={speechMap.full}
+              label="Слушать весь урок"
+              ariaLabel={`Озвучить весь урок: ${lesson.title}`}
+              compact
+            />
             <button
               type="button"
               className="btn btn-ghost lesson-header-bookmark no-print"
@@ -282,7 +349,15 @@ export function LessonPage() {
         </header>
 
         <section id="sec-goal" tabIndex={-1} className="reading-prose lesson-anchor-target">
-          <h2>1. Учебная цель</h2>
+          <div className="section-voice-head">
+            <h2 style={{ margin: 0 }}>1. Учебная цель</h2>
+            <VoiceReadButton
+              clipId={`${lesson.id}__goal`}
+              text={speechMap.goal}
+              ariaLabel="Озвучить раздел: Учебная цель"
+              compact
+            />
+          </div>
           <p>{lesson.learningObjective}</p>
         </section>
 
@@ -291,7 +366,15 @@ export function LessonPage() {
           tabIndex={-1}
           className="reading-prose stack-md lesson-anchor-target"
         >
-          <h2>2. Теоретическая основа</h2>
+          <div className="section-voice-head">
+            <h2 style={{ margin: 0 }}>2. Теоретическая основа</h2>
+            <VoiceReadButton
+              clipId={`${lesson.id}__explain`}
+              text={speechMap.explain}
+              ariaLabel="Озвучить раздел: Теоретическая основа"
+              compact
+            />
+          </div>
           {lesson.explanation.map((block) => (
             <div key={block.heading}>
               <h3>{block.heading}</h3>
@@ -307,7 +390,7 @@ export function LessonPage() {
                 <div className="deep-dive-toolbar-copy">
                   <strong>Подробные разборы, сравнения и правовые нюансы</strong>
                   <span className="muted" style={{ fontSize: '0.86rem' }}>
-                    Раскройте нужную тему, чтобы изучить детали и примеры без перегрузки экрана.
+                    Раскройте нужную тему, чтобы изучить детали, таблицы и прослушать озвучку блока.
                   </span>
                 </div>
                 <button
@@ -322,6 +405,8 @@ export function LessonPage() {
               {deepDives.map((block) => {
                 const isOpen = Boolean(openDeepDives[block.id]);
                 const bodyId = `deep-dive-body-${block.id}`;
+                const blockSpeech = buildDeepDiveSpeechText(block);
+
                 return (
                   <div
                     key={block.id}
@@ -346,6 +431,16 @@ export function LessonPage() {
 
                     {isOpen && (
                       <div id={bodyId} className="deep-dive-body stack-md">
+                        <div className="deep-dive-voice-bar">
+                          <VoiceReadButton
+                            clipId={`${lesson.id}__dd__${block.id}`}
+                            text={blockSpeech}
+                            label="Озвучить разбор"
+                            ariaLabel={`Озвучить подробный разбор: ${block.title}`}
+                            compact
+                          />
+                        </div>
+
                         {block.paragraphs?.map((p) => (
                           <p key={p} style={{ margin: 0 }}>
                             {p}
@@ -426,7 +521,15 @@ export function LessonPage() {
         </section>
 
         <section id="sec-demo" tabIndex={-1} className="panel reading-prose lesson-anchor-target">
-          <h2 style={{ margin: 0 }}>3. {lesson.demonstration.title}</h2>
+          <div className="section-voice-head">
+            <h2 style={{ margin: 0 }}>3. {lesson.demonstration.title}</h2>
+            <VoiceReadButton
+              clipId={`${lesson.id}__demo`}
+              text={speechMap.demo}
+              ariaLabel="Озвучить раздел: Алгоритм действий"
+              compact
+            />
+          </div>
           <ol style={{ margin: 0, paddingLeft: '1.3rem' }}>
             {lesson.demonstration.steps.map((step) => (
               <li key={step} style={{ marginBottom: '6px' }}>
@@ -444,7 +547,15 @@ export function LessonPage() {
           tabIndex={-1}
           className="panel reading-prose lesson-anchor-target"
         >
-          <h2 style={{ margin: 0 }}>4. Типичная ошибка</h2>
+          <div className="section-voice-head">
+            <h2 style={{ margin: 0 }}>4. Типичная ошибка</h2>
+            <VoiceReadButton
+              clipId={`${lesson.id}__mistake`}
+              text={speechMap.mistake}
+              ariaLabel="Озвучить раздел: Типичная ошибка"
+              compact
+            />
+          </div>
           <p style={{ margin: 0 }}>
             <strong>Заблуждение:</strong> {lesson.commonMistake.myth}
           </p>
@@ -457,7 +568,15 @@ export function LessonPage() {
         </section>
 
         <section id="sec-case" tabIndex={-1} className="panel reading-prose lesson-anchor-target">
-          <h2 style={{ margin: 0 }}>5. Разбор производственной ситуации</h2>
+          <div className="section-voice-head">
+            <h2 style={{ margin: 0 }}>5. Разбор производственной ситуации</h2>
+            <VoiceReadButton
+              clipId={`${lesson.id}__case`}
+              text={speechMap.practicalCase}
+              ariaLabel="Озвучить раздел: Разбор производственной ситуации"
+              compact
+            />
+          </div>
           <p style={{ margin: 0 }}>
             <strong>Ситуация:</strong> {lesson.practicalCase.situation}
           </p>
@@ -475,9 +594,17 @@ export function LessonPage() {
             tabIndex={-1}
             className="org-scope-callout reading-prose lesson-anchor-target"
           >
-            <strong style={{ color: 'var(--accent-primary)' }}>
-              6. Особенности вашей организации и рабочего места
-            </strong>
+            <div className="section-voice-head">
+              <strong style={{ color: 'var(--accent-primary)' }}>
+                6. Особенности вашей организации и рабочего места
+              </strong>
+              <VoiceReadButton
+                clipId={`${lesson.id}__org`}
+                text={speechMap.org}
+                ariaLabel="Озвучить раздел: Особенности вашей организации"
+                compact
+              />
+            </div>
             <p style={{ margin: 0 }}>{lesson.organizationScopeNote}</p>
           </section>
         )}
@@ -531,7 +658,15 @@ export function LessonPage() {
         </section>
 
         <section id="sec-summary" tabIndex={-1} className="reading-prose lesson-anchor-target">
-          <h2>8. Краткая памятка</h2>
+          <div className="section-voice-head">
+            <h2 style={{ margin: 0 }}>8. Краткая памятка</h2>
+            <VoiceReadButton
+              clipId={`${lesson.id}__summary`}
+              text={speechMap.summary}
+              ariaLabel="Озвучить раздел: Краткая памятка"
+              compact
+            />
+          </div>
           <ul>
             {lesson.keyTakeaways.map((item) => (
               <li key={item}>{item}</li>
